@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.4] - 2026-11-30
+
+### Changed
+- Added Python 3.15 PyPI classifier (#492).
+- Updated locked runtime dependencies, including Cyclopts 5.5.3, FastMCP 4.2.6, httpx 0.29.0, and Authlib 1.9.10 (#494).
+- Updated locked tooling dependencies, including Faker 40.63.0 and OpenAPI Generator CLI 7.28.0 (#493).
+
 ## [v0.17.3] - 2026-11-23
 
 ### Changed
@@ -500,7 +507,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.3...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.4...HEAD
+[v0.17.4]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.3...v0.17.4
 [v0.17.3]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.2...v0.17.3
 [v0.17.2]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.1...v0.17.2
 [v0.17.1]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.0...v0.17.1
