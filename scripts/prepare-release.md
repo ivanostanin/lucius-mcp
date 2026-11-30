@@ -65,10 +65,16 @@ gh pr create \
   --title "chore: prepare release v0.x.x" \
   --body "Prepare release v0.x.x."
 ```
-- Wait for CI/CD checks to pass on the PR.
-- Merge the PR using the squash merge strategy after all CI/CD checks pass.
+- Immediately create an automation watcher for the PR checks (do NOT rely on `notifyOnExit` or `NO_REPLY`). Poll `gh pr checks <PR>` every 5 min; auto-merge with `gh pr merge --squash` once all required checks are green, notify on failure. The watcher must use `delivery.mode: announce` to the originating chat and self-remove on completion.
+- Wait for CI/CD checks to pass on the PR (via watcher).
+- Merge the PR using the squash merge strategy after all CI/CD checks pass (watcher does this automatically).
 
 ### 8. Tagging (Manual/Triggered)
 - Once the PR is merged to `main`, a git tag MUST be created for the new version.
 - Tag name must match the version (e.g., `v0.x.x`).
-- Push the tag to trigger deployment workflows.
+- Push the tag to trigger deployment workflows (e.g., `gh api repos/ivanostanin/lucius-mcp/git/refs -X POST -f ref=refs/tags/v0.x.x -f sha=<main-sha>`).
+- Immediately create an automation watcher for the Release workflow run triggered by the tag. Poll `gh api repos/ivanostanin/lucius-mcp/actions/runs/<run-id>` every 5 min; notify on success (with release URL) and on failure (with failed jobs). The watcher must use `delivery.mode: announce` and self-remove on success.
+
+### 9. Watchers (Mandatory)
+- Every async handoff (PR checks, Release workflow) MUST have a cron/automation watcher — never promise background completion via `NO_REPLY` or `exec.notifyOnExit=false`.
+- Template: schedule `everyMs: 300000`, payload `agentTurn` with `delivery.mode: announce`, script `scripts/check-release-v0.x.x.sh` that checks `gh pr checks` or `gh api .../actions/runs`.
