@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.5] - 2026-12-03
+
+### Changed
+- Updated locked runtime dependency `cryptography` to 51.0.0 and removed Windows ARM64 pinning now that wheels are available (#497).
+
 ## [v0.17.4] - 2026-11-30
 
 ### Changed
@@ -507,7 +512,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.4...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.5...HEAD
+[v0.17.5]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.4...v0.17.5
 [v0.17.4]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.3...v0.17.4
 [v0.17.3]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.2...v0.17.3
 [v0.17.2]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.1...v0.17.2
