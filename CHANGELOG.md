@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.6] - 2026-12-07
+
+### Changed
+- Updated locked runtime dependencies, including Cyclopts 5.7.2, cryptography 51.0.1, filelock 4.3.0, platformdirs 4.14.9, pydantic-settings 2.16.4, Uvicorn 0.55.0, and Authlib 1.9.11 (#501, #502).
+- Updated locked tooling dependencies, including Faker 40.69.0 (#500).
+
 ## [v0.17.5] - 2026-12-03
 
 ### Changed
@@ -512,7 +518,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.5...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.6...HEAD
+[v0.17.6]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.5...v0.17.6
 [v0.17.5]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.4...v0.17.5
 [v0.17.4]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.3...v0.17.4
 [v0.17.3]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.2...v0.17.3
