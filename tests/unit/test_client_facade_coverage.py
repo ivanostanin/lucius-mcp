@@ -537,3 +537,65 @@ async def test_launch_upload_raises_last_api_error_when_all_paths_fail(
 
     with pytest.raises(AllureAPIError, match="API request failed: boom"):
         await facade_client.upload_results_to_launch(1, [b"data"])
+
+
+@pytest.mark.asyncio
+async def test_scenario_from_last_run_keeps_nested_steps_and_drops_result_attachments(
+    facade_client: AllureClient,
+) -> None:
+    scenario_api = RecordingApi(
+        httpx.Response(
+            200,
+            json={
+                "steps": [
+                    {
+                        "type": "BodyStepDto",
+                        "id": 1,
+                        "body": "Open the page",
+                        "steps": [
+                            {"type": "BodyStepDto", "id": 2, "body": "Click"},
+                            {"type": "ExpectedBodyStepDto", "id": 3, "body": "The page is shown"},
+                        ],
+                    },
+                    {"type": "AttachmentStepDto", "id": 4, "attachmentId": 40},
+                    {"type": "SharedStepStepDto", "id": 5, "sharedStepId": 50},
+                ]
+            },
+        )
+    )
+    facade_client._scenario_api = scenario_api  # type: ignore[assignment]
+
+    scenario = await facade_client.get_test_case_scenario_from_last_run(99)
+
+    assert scenario_api.calls[-1][0] == "get_scenario_from_last_run_without_preload_content"
+    assert scenario_api.calls[-1][2]["id"] == 99
+    assert len(scenario.steps or []) == 2
+    body_step = scenario.steps[0].actual_instance
+    shared_step = scenario.steps[1].actual_instance
+    assert isinstance(body_step, StepWithExpected)
+    assert body_step.body == "Open the page"
+    assert body_step.expected_result == "The page is shown"
+    assert body_step.steps is not None
+    assert [step.actual_instance.body for step in body_step.steps] == ["Click"]  # type: ignore[union-attr]
+    assert isinstance(shared_step, SharedStepStepDtoWithId)
+    assert shared_step.shared_step_id == 50
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [{}, {"steps": None}, {"steps": "invalid"}, {"steps": [[], "x"]}])
+async def test_scenario_from_last_run_without_steps_is_empty(
+    facade_client: AllureClient, payload: dict[str, Any]
+) -> None:
+    facade_client._scenario_api = RecordingApi(httpx.Response(200, json=payload))  # type: ignore[assignment]
+
+    scenario = await facade_client.get_test_case_scenario_from_last_run(99)
+
+    assert scenario.steps == []
+
+
+@pytest.mark.asyncio
+async def test_scenario_from_last_run_maps_not_found(facade_client: AllureClient) -> None:
+    facade_client._scenario_api = RecordingApi(ApiException(status=404, reason="no run"))  # type: ignore[assignment]
+
+    with pytest.raises(AllureNotFoundError):
+        await facade_client.get_test_case_scenario_from_last_run(99)

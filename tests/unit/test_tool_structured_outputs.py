@@ -8,7 +8,7 @@ from mcp.types import TextContent
 from pydantic import ValidationError
 
 import src.tools.search as search_tools
-from src.client import PageTestCaseDto, TestCaseDto
+from src.client import PageTestCaseDto, TestCaseDto, TestCaseScenarioV2Dto
 from src.client.generated.models.test_tag_dto import TestTagDto
 from src.tools.output_contract import render_output
 from src.tools.output_schemas import output_model_for, output_schema_for
@@ -47,6 +47,7 @@ class _SearchClient:
             return_value=TestCaseDto(id=1, name="Login Flow", tags=[TestTagDto.model_construct(name="smoke")])
         )
         self.get_test_case_scenario = AsyncMock(return_value=None)
+        self.get_test_case_scenario_from_last_run = AsyncMock(return_value=TestCaseScenarioV2Dto(steps=[]))
         self.list_test_case_attachments = AsyncMock(return_value=None)
 
     def get_project(self) -> int:
