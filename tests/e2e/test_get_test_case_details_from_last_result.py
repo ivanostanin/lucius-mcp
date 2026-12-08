@@ -76,7 +76,7 @@ async def test_get_test_case_details_returns_the_steps_of_the_last_result(
     )
 
     test_case_id = await _wait_for_test_case_id(service, launch.id, result_name)
-    cleanup_tracker.track_test_case(test_case_id)
+    cleanup_tracker.track_test_case(test_case_id, purge=True)
     # TestOps lists a result in the history of its test case once the launch is closed.
     await service.close_launch(launch.id)
 
