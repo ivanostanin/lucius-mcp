@@ -3,6 +3,7 @@
 import asyncio
 
 from src.client import AllureClient
+from src.client.exceptions import AllureNotFoundError
 from src.services import (
     CustomFieldValueService,
     DefectService,
@@ -43,6 +44,7 @@ class CleanupTracker:
         """
         self._client = client
         self._test_cases: list[int] = []
+        self._purged_test_cases: set[int] = set()
         self._shared_steps: list[int] = []
         self._test_layers: list[int] = []
         self._test_suites: list[int] = []
@@ -51,13 +53,16 @@ class CleanupTracker:
         self._custom_field_value_names: list[str] = []
         self._launches: list[int] = []
 
-    def track_test_case(self, test_case_id: int) -> None:
+    def track_test_case(self, test_case_id: int, *, purge: bool = False) -> None:
         """Track a test case for cleanup.
 
         Args:
             test_case_id: ID of the test case to track
+            purge: Also remove the test case permanently once archived, instead of leaving it in the archive
         """
         self._test_cases.append(test_case_id)
+        if purge:
+            self._purged_test_cases.add(test_case_id)
 
     def track_shared_step(self, step_id: int) -> None:
         """Track a shared step for cleanup.
@@ -201,6 +206,8 @@ class CleanupTracker:
             for tc_id in reversed(list(dict.fromkeys(self._test_cases))):
                 try:
                     await self.delete_test_case_strict(service, tc_id)
+                    if tc_id in self._purged_test_cases:
+                        await self._purge_archived_test_case(cleanup_client, tc_id)
                 except Exception as e:
                     message = f"Failed to cleanup test case {tc_id}: {e}"
                     cleanup_failures.append(message)
@@ -208,6 +215,14 @@ class CleanupTracker:
 
         if cleanup_failures:
             raise AssertionError("\n".join(cleanup_failures))
+
+    @staticmethod
+    async def _purge_archived_test_case(client: AllureClient, test_case_id: int) -> None:
+        """Permanently remove one archived test case, as ``TestCaseService.cleanup_archived`` does for all."""
+        try:
+            await client.delete_test_case(test_case_id, force=True)
+        except AllureNotFoundError:
+            pass
 
     async def _cleanup_shared_steps(self) -> None:
         import logging

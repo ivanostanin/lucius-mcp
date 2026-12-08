@@ -3411,6 +3411,65 @@ class AllureClient:
         raw_data = self._extract_response_data(response)
         return self._denormalize_to_v2_from_dict(raw_data)
 
+    async def get_test_case_scenario_from_last_result(self, test_case_id: int) -> TestCaseScenarioV2Dto:
+        """Retrieve the steps of a test case as recorded by its latest test result.
+
+        A test case created by uploading autotest results has no authored scenario of its own:
+        ``get_test_case_scenario`` returns no steps for it, and neither does TestOps' own
+        ``/scenario`` or ``/scenariofromrun``. The steps live on the test results. Attachment
+        steps are left out: they belong to the result, not to the test case. TestOps lists a result in
+        the history of its test case once the launch is closed, so a result of an open launch is not
+        found yet.
+
+        Args:
+            test_case_id: The ID of the test case.
+
+        Returns:
+            The steps of the latest result, with no steps when the test case has no result.
+
+        Raises:
+            AllureNotFoundError: If test case doesn't exist.
+            AllureAuthError: If unauthorized.
+            AllureAPIError: If the server returns an error.
+        """
+        api = await self._get_api("_test_case_api")
+        history = await self._call_api(
+            api.find_history1(
+                id=test_case_id, page=0, size=1, sort=["createdDate,DESC"], _request_timeout=self._timeout
+            )
+        )
+        latest = history.content[0] if history.content else None
+        if latest is None or latest.id is None:
+            return TestCaseScenarioV2Dto(steps=[])
+
+        execution = await self.get_test_result_execution_raw(latest.id, v2=True)
+        return TestCaseScenarioV2Dto(steps=self._parse_result_steps(execution.get("steps")))
+
+    @staticmethod
+    def _parse_result_steps(raw_steps: object) -> list[SharedStepScenarioDtoStepsInner]:
+        """Convert the raw ``steps`` of a test result's execution into client step models."""
+        if not isinstance(raw_steps, list):
+            return []
+
+        steps: list[SharedStepScenarioDtoStepsInner] = []
+        for raw_step in raw_steps:
+            if not isinstance(raw_step, dict) or raw_step.get("type") != "body":
+                continue
+            nested = AllureClient._parse_result_steps(raw_step.get("steps"))
+            steps.append(
+                SharedStepScenarioDtoStepsInner(
+                    actual_instance=StepWithExpected.model_construct(
+                        type="BodyStepDto",
+                        body=raw_step.get("body"),
+                        body_json=None,
+                        expected_result=None,
+                        steps=nested or None,
+                        id=raw_step.get("id"),
+                    )
+                )
+            )
+        return steps
+
     @staticmethod
     def _denormalize_to_v2_from_dict(raw: dict[str, object]) -> TestCaseScenarioV2Dto:  # noqa: C901
         """Convert a raw NormalizedScenarioDto dict into a TestCaseScenarioV2Dto tree.

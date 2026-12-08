@@ -899,6 +899,10 @@ class TestCaseDetailsOutput(BaseModel):
     custom_fields: list[CustomFieldEntry] | None = Field(default=None)
     attachments: list[TestCaseAttachmentOutput] | None = Field(default=None)
     steps: list[Step] | None = Field(default=None)
+    steps_source: Literal["scenario", "last_result"] | None = Field(
+        default=None,
+        description='"last_result": no scenario of its own; the steps are those of the latest result.',
+    )
     url: str | None = Field(default=None)
 
 

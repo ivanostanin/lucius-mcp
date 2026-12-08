@@ -10,7 +10,8 @@ from src.client import (
     TestCaseDtoWithCF,
     TestCaseScenarioV2Dto,
 )
-from src.client.exceptions import AllureNotFoundError, AllureValidationError, TestCaseNotFoundError
+from src.client.client import StepWithExpected
+from src.client.exceptions import AllureAPIError, AllureNotFoundError, AllureValidationError, TestCaseNotFoundError
 from src.client.generated.models.attachment_step_dto import AttachmentStepDto
 from src.client.generated.models.custom_field_dto import CustomFieldDto
 from src.client.generated.models.custom_field_value_with_cf_dto import CustomFieldValueWithCfDto
@@ -34,6 +35,7 @@ def mock_client() -> AllureClient:
     client.list_test_cases = AsyncMock()
     client.get_test_case = AsyncMock()
     client.get_test_case_scenario = AsyncMock()
+    client.get_test_case_scenario_from_last_result = AsyncMock(return_value=TestCaseScenarioV2Dto(steps=[]))
     client.list_test_case_attachments = AsyncMock(return_value=PageTestCaseAttachmentRowDto(content=[], last=True))
     client.get_project.return_value = 123
     return client
@@ -65,6 +67,8 @@ async def test_get_test_case_details_returns_case_and_scenario(
     assert details.attachments == (attachment,)
     mock_client.get_test_case.assert_awaited_once_with(123)
     mock_client.get_test_case_scenario.assert_awaited_once_with(123)
+    mock_client.get_test_case_scenario_from_last_result.assert_awaited_once_with(123)
+    assert details.steps_source == "scenario"
     mock_client.list_test_case_attachments.assert_awaited_once_with(123, page=0, size=100)
 
 
@@ -626,3 +630,75 @@ def test_format_search_results_with_aql_query() -> None:
     assert "[#1] Failed Test" in text
     assert "Test Case URL: https://example.com/project/1/test-cases/1" in text
     assert "tags: regression" in text
+
+
+def _body_step(body: str) -> SharedStepScenarioDtoStepsInner:
+    return SharedStepScenarioDtoStepsInner(
+        actual_instance=StepWithExpected.model_construct(type="BodyStepDto", body=body)
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_test_case_details_falls_back_to_the_steps_of_the_last_result(
+    service: SearchService, mock_client: AllureClient
+) -> None:
+    """A test case created from autotest results has no scenario; TestOps shows its latest result's steps."""
+    mock_client.get_test_case = AsyncMock(return_value=TestCaseDto(id=123, name="Imported"))
+    mock_client.get_test_case_scenario = AsyncMock(return_value=TestCaseScenarioV2Dto(steps=[]))
+    last_result = TestCaseScenarioV2Dto(steps=[_body_step("Navigate")])
+    mock_client.get_test_case_scenario_from_last_result = AsyncMock(return_value=last_result)
+
+    details = await service.get_test_case_details(123)
+
+    assert details.scenario is last_result
+    assert details.steps_source == "last_result"
+    mock_client.get_test_case_scenario_from_last_result.assert_awaited_once_with(123)
+    payload = _serialize_test_case_details(details, base_url="https://example.com", project_id=1)
+    assert payload["steps"] == [{"index": 1, "action": "Navigate"}]
+    assert payload["steps_source"] == "last_result"
+    assert "**Steps (from the latest test result):**" in _format_test_case_details(details)
+
+
+@pytest.mark.asyncio
+async def test_get_test_case_details_keeps_the_authored_scenario(
+    service: SearchService, mock_client: AllureClient
+) -> None:
+    authored = TestCaseScenarioV2Dto(steps=[_body_step("Authored")])
+    mock_client.get_test_case = AsyncMock(return_value=TestCaseDto(id=123, name="Manual"))
+    mock_client.get_test_case_scenario = AsyncMock(return_value=authored)
+    mock_client.get_test_case_scenario_from_last_result = AsyncMock()
+
+    details = await service.get_test_case_details(123)
+
+    assert details.scenario is authored
+    assert details.steps_source == "scenario"
+    mock_client.get_test_case_scenario_from_last_result.assert_not_awaited()
+    payload = _serialize_test_case_details(details, base_url="https://example.com", project_id=1)
+    assert payload["steps_source"] == "scenario"
+    assert "**Steps:**" in _format_test_case_details(details)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        AllureNotFoundError("no run"),
+        AllureAPIError("boom"),
+        TestCaseScenarioV2Dto(steps=[]),
+    ],
+)
+async def test_get_test_case_details_without_a_last_result_has_no_steps(
+    service: SearchService, mock_client: AllureClient, outcome: object
+) -> None:
+    empty = TestCaseScenarioV2Dto(steps=[])
+    mock_client.get_test_case = AsyncMock(return_value=TestCaseDto(id=123, name="Empty"))
+    mock_client.get_test_case_scenario = AsyncMock(return_value=empty)
+    if isinstance(outcome, BaseException):
+        mock_client.get_test_case_scenario_from_last_result = AsyncMock(side_effect=outcome)
+    else:
+        mock_client.get_test_case_scenario_from_last_result = AsyncMock(return_value=outcome)
+
+    details = await service.get_test_case_details(123)
+
+    assert details.scenario is empty
+    assert details.steps_source == "scenario"
