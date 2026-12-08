@@ -24,6 +24,7 @@ from src.client.generated.api.test_case_attachment_controller_api import TestCas
 from src.client.generated.exceptions import ApiException
 from src.client.generated.models.launch_existing_upload_dto import LaunchExistingUploadDto
 from src.client.generated.models.node_type import NodeType
+from src.client.generated.models.page_test_result_history_dto import PageTestResultHistoryDto
 from src.client.generated.models.scenario_step_create_dto import ScenarioStepCreateDto
 from src.client.generated.models.scenario_step_patch_dto import ScenarioStepPatchDto
 from src.client.generated.models.shared_step_patch_dto import SharedStepPatchDto
@@ -32,6 +33,7 @@ from src.client.generated.models.test_case_light_tree_node_dto import TestCaseLi
 from src.client.generated.models.test_case_patch_v2_dto import TestCasePatchV2Dto
 from src.client.generated.models.test_case_scenario_v2_dto import TestCaseScenarioV2Dto
 from src.client.generated.models.test_case_tree_leaf_dto_v2 import TestCaseTreeLeafDtoV2
+from src.client.generated.models.test_result_history_dto import TestResultHistoryDto
 
 
 class RecordingApi:
@@ -539,63 +541,83 @@ async def test_launch_upload_raises_last_api_error_when_all_paths_fail(
         await facade_client.upload_results_to_launch(1, [b"data"])
 
 
+def _history_page(*ids: int) -> PageTestResultHistoryDto:
+    return PageTestResultHistoryDto(content=[TestResultHistoryDto(id=result_id) for result_id in ids])
+
+
 @pytest.mark.asyncio
-async def test_scenario_from_last_run_keeps_nested_steps_and_drops_result_attachments(
-    facade_client: AllureClient,
+async def test_scenario_from_last_result_reads_the_steps_of_the_newest_result(
+    facade_client: AllureClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    scenario_api = RecordingApi(
-        httpx.Response(
-            200,
-            json={
-                "steps": [
-                    {
-                        "type": "BodyStepDto",
-                        "id": 1,
-                        "body": "Open the page",
-                        "steps": [
-                            {"type": "BodyStepDto", "id": 2, "body": "Click"},
-                            {"type": "ExpectedBodyStepDto", "id": 3, "body": "The page is shown"},
-                        ],
-                    },
-                    {"type": "AttachmentStepDto", "id": 4, "attachmentId": 40},
-                    {"type": "SharedStepStepDto", "id": 5, "sharedStepId": 50},
-                ]
-            },
-        )
-    )
-    facade_client._scenario_api = scenario_api  # type: ignore[assignment]
+    test_case_api = RecordingApi(_history_page(7))
+    facade_client._test_case_api = test_case_api  # type: ignore[assignment]
+    fetched: list[tuple[int, bool]] = []
 
-    scenario = await facade_client.get_test_case_scenario_from_last_run(99)
+    async def execution(test_result_id: int, *, v2: bool = False) -> dict[str, object]:
+        fetched.append((test_result_id, v2))
+        return {
+            "steps": [
+                {
+                    "type": "body",
+                    "id": 1,
+                    "body": "Open the page",
+                    "steps": [{"type": "body", "id": 2, "body": "Click", "steps": []}],
+                },
+                {"type": "attachment", "id": 3, "attachmentId": 30},
+                {"type": "body", "id": 4, "body": "Check the title", "steps": []},
+            ]
+        }
 
-    assert scenario_api.calls[-1][0] == "get_scenario_from_last_run_without_preload_content"
-    assert scenario_api.calls[-1][2]["id"] == 99
+    monkeypatch.setattr(facade_client, "get_test_result_execution_raw", execution)
+
+    scenario = await facade_client.get_test_case_scenario_from_last_result(99)
+
+    assert test_case_api.calls[-1][0] == "find_history1"
+    assert test_case_api.calls[-1][2]["id"] == 99
+    assert test_case_api.calls[-1][2]["size"] == 1
+    assert test_case_api.calls[-1][2]["sort"] == ["createdDate,DESC"]
+    assert fetched == [(7, True)]
     assert len(scenario.steps or []) == 2
-    body_step = scenario.steps[0].actual_instance
-    shared_step = scenario.steps[1].actual_instance
-    assert isinstance(body_step, StepWithExpected)
-    assert body_step.body == "Open the page"
-    assert body_step.expected_result == "The page is shown"
-    assert body_step.steps is not None
-    assert [step.actual_instance.body for step in body_step.steps] == ["Click"]  # type: ignore[union-attr]
-    assert isinstance(shared_step, SharedStepStepDtoWithId)
-    assert shared_step.shared_step_id == 50
+    first, second = (step.actual_instance for step in scenario.steps or [])
+    assert isinstance(first, StepWithExpected)
+    assert first.body == "Open the page"
+    assert first.steps is not None
+    assert [nested.actual_instance.body for nested in first.steps] == ["Click"]  # type: ignore[union-attr]
+    assert isinstance(second, StepWithExpected)
+    assert second.body == "Check the title"
+    assert second.steps is None
+
+
+@pytest.mark.asyncio
+async def test_scenario_from_last_result_without_a_result_is_empty(
+    facade_client: AllureClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    facade_client._test_case_api = RecordingApi(_history_page())  # type: ignore[assignment]
+    execution = AsyncMock()
+    monkeypatch.setattr(facade_client, "get_test_result_execution_raw", execution)
+
+    scenario = await facade_client.get_test_case_scenario_from_last_result(99)
+
+    assert scenario.steps == []
+    execution.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("payload", [{}, {"steps": None}, {"steps": "invalid"}, {"steps": [[], "x"]}])
-async def test_scenario_from_last_run_without_steps_is_empty(
-    facade_client: AllureClient, payload: dict[str, Any]
+async def test_scenario_from_last_result_with_malformed_steps_is_empty(
+    facade_client: AllureClient, monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]
 ) -> None:
-    facade_client._scenario_api = RecordingApi(httpx.Response(200, json=payload))  # type: ignore[assignment]
+    facade_client._test_case_api = RecordingApi(_history_page(7))  # type: ignore[assignment]
+    monkeypatch.setattr(facade_client, "get_test_result_execution_raw", AsyncMock(return_value=payload))
 
-    scenario = await facade_client.get_test_case_scenario_from_last_run(99)
+    scenario = await facade_client.get_test_case_scenario_from_last_result(99)
 
     assert scenario.steps == []
 
 
 @pytest.mark.asyncio
-async def test_scenario_from_last_run_maps_not_found(facade_client: AllureClient) -> None:
-    facade_client._scenario_api = RecordingApi(ApiException(status=404, reason="no run"))  # type: ignore[assignment]
+async def test_scenario_from_last_result_maps_not_found(facade_client: AllureClient) -> None:
+    facade_client._test_case_api = RecordingApi(ApiException(status=404, reason="no case"))  # type: ignore[assignment]
 
     with pytest.raises(AllureNotFoundError):
-        await facade_client.get_test_case_scenario_from_last_run(99)
+        await facade_client.get_test_case_scenario_from_last_result(99)

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- `get_test_case_details` returns the steps of the latest test result for a test case created from uploaded autotest results, which has no scenario of its own, and reports it as `steps_source: "last_run"`.
+- `get_test_case_details` returns the steps of the latest test result for a test case created from uploaded autotest results, which has no scenario of its own, and reports it as `steps_source: "last_result"`.
 
 ## [v0.17.6] - 2026-12-07
 

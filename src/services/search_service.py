@@ -28,8 +28,8 @@ class TestCaseDetails:
     test_case: TestCaseDto
     scenario: TestCaseScenarioV2Dto | None
     attachments: tuple[object, ...] = field(default_factory=tuple)
-    # "last_run": the test case has no scenario of its own and the steps are those of its latest result.
-    steps_source: Literal["scenario", "last_run"] = "scenario"
+    # "last_result": the test case has no scenario of its own and the steps are those of its latest result.
+    steps_source: Literal["scenario", "last_result"] = "scenario"
 
 
 @dataclass
@@ -93,11 +93,11 @@ class SearchService:
         try:
             test_case = await self._client.get_test_case(test_case_id)
             scenario = await self._client.get_test_case_scenario(test_case_id)
-            steps_source: Literal["scenario", "last_run"] = "scenario"
+            steps_source: Literal["scenario", "last_result"] = "scenario"
             if not getattr(scenario, "steps", None):
-                last_run_scenario = await self._get_scenario_from_last_run(test_case_id)
-                if last_run_scenario is not None:
-                    scenario, steps_source = last_run_scenario, "last_run"
+                last_result_scenario = await self._get_scenario_from_last_result(test_case_id)
+                if last_result_scenario is not None:
+                    scenario, steps_source = last_result_scenario, "last_result"
             attachments = await self._list_test_case_attachments(test_case_id)
             return TestCaseDetails(
                 test_case=test_case, scenario=scenario, attachments=attachments, steps_source=steps_source
@@ -111,19 +111,19 @@ class SearchService:
                 response_body=e.response_body,
             ) from e
 
-    async def _get_scenario_from_last_run(self, test_case_id: int) -> TestCaseScenarioV2Dto | None:
+    async def _get_scenario_from_last_result(self, test_case_id: int) -> TestCaseScenarioV2Dto | None:
         """Steps of the latest result, for a test case created from autotest results.
 
-        TestOps keeps no scenario on such a test case and shows the steps of its latest result instead.
+        TestOps keeps no scenario on such a test case; its steps are on its results.
         Best effort: a test case without a result, or an error here, leaves the details without steps.
         """
 
         try:
-            scenario = await self._client.get_test_case_scenario_from_last_run(test_case_id)
+            scenario = await self._client.get_test_case_scenario_from_last_result(test_case_id)
         except AllureNotFoundError:
             return None
         except AllureAPIError:
-            logger.warning("Could not read the scenario of the last run of test case %s", test_case_id, exc_info=True)
+            logger.warning("Could not read the steps of the latest result of test case %s", test_case_id, exc_info=True)
             return None
         return scenario if scenario.steps else None
 

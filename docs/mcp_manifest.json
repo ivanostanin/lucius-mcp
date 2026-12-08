@@ -286,7 +286,7 @@
     {
       "name": "get_test_case_details",
       "title": "Get Test Case Details",
-      "description": "Get complete details of a specific test case.\n\nRetrieves all information about a test case including its steps, tags,\ncustom fields, and attachments. A test case created from uploaded autotest\nresults has no scenario of its own: its steps are then those of its latest\ntest result, and steps_source is \"last_run\". For each attachment, call\nprepare_attachment_download with its attachment_id, attachment_kind, and\ntest_case_id, then HTTP GET the returned Lucius URL. Use this before\nupdating a test case to understand its current state.",
+      "description": "Get complete details of a specific test case.\n\nRetrieves all information about a test case including its steps, tags,\ncustom fields, and attachments. A test case created from uploaded autotest\nresults has no scenario of its own: its steps are then those of its latest\ntest result of a closed launch, and steps_source is \"last_result\". For each attachment, call\nprepare_attachment_download with its attachment_id, attachment_kind, and\ntest_case_id, then HTTP GET the returned Lucius URL. Use this before\nupdating a test case to understand its current state.",
       "inputSchema": {
         "properties": {
           "test_case_id": {
@@ -456,7 +456,7 @@
               {
                 "enum": [
                   "scenario",
-                  "last_run"
+                  "last_result"
                 ],
                 "type": "string"
               },
@@ -465,7 +465,7 @@
               }
             ],
             "default": null,
-            "description": "\"last_run\": the test case has no scenario of its own; steps are those of its latest test result.",
+            "description": "\"last_result\": no scenario of its own; the steps are those of the latest result.",
             "title": "Steps Source"
           },
           "url": {

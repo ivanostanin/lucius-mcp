@@ -214,7 +214,7 @@ async def get_test_case_details(
     Retrieves all information about a test case including its steps, tags,
     custom fields, and attachments. A test case created from uploaded autotest
     results has no scenario of its own: its steps are then those of its latest
-    test result, and steps_source is "last_run". For each attachment, call
+    test result of a closed launch, and steps_source is "last_result". For each attachment, call
     prepare_attachment_download with its attachment_id, attachment_kind, and
     test_case_id, then HTTP GET the returned Lucius URL. Use this before
     updating a test case to understand its current state.
@@ -327,7 +327,9 @@ def _format_test_case_details(details: TestCaseDetails, *, base_url: str = "", p
         lines.extend(["**Preconditions:**", pre, ""])
 
     if scenario and getattr(scenario, "steps", None):
-        lines.append("**Steps (from the latest test result):**" if details.steps_source == "last_run" else "**Steps:**")
+        lines.append(
+            "**Steps (from the latest test result):**" if details.steps_source == "last_result" else "**Steps:**"
+        )
         for i, step in enumerate(getattr(scenario, "steps", []) or [], 1):
             _format_step(step, str(i), lines, base_url=base_url, project_id=project_id)
         lines.append("")

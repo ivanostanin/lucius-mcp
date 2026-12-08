@@ -47,7 +47,7 @@ class _SearchClient:
             return_value=TestCaseDto(id=1, name="Login Flow", tags=[TestTagDto.model_construct(name="smoke")])
         )
         self.get_test_case_scenario = AsyncMock(return_value=None)
-        self.get_test_case_scenario_from_last_run = AsyncMock(return_value=TestCaseScenarioV2Dto(steps=[]))
+        self.get_test_case_scenario_from_last_result = AsyncMock(return_value=TestCaseScenarioV2Dto(steps=[]))
         self.list_test_case_attachments = AsyncMock(return_value=None)
 
     def get_project(self) -> int:
