@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.8] - 2026-12-09
+
 ### Fixed
-- `get_test_case_details` returns nested steps in its JSON output, not only the top level, as the plain output already did. The new `depth` parameter (2 by default; 1 is the top level only) sets how many levels it returns, and a step whose nested steps are cut off reports their number in `omitted_steps`.
+- `get_test_case_details` returns nested steps in its JSON output, not only the top level, as the plain output already did. The new `depth` parameter (2 by default; 1 is the top level only) sets how many levels it returns, and a step whose nested steps are cut off reports their number in `omitted_steps` (#506).
 
 ## [v0.17.7] - 2026-12-08
 
@@ -526,7 +528,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.6...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.8...HEAD
+[v0.17.8]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.7...v0.17.8
+[v0.17.7]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.6...v0.17.7
 [v0.17.6]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.5...v0.17.6
 [v0.17.5]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.4...v0.17.5
 [v0.17.4]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.3...v0.17.4
