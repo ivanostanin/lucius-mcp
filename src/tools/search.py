@@ -462,7 +462,7 @@ def _get_int(obj: object, names: list[str]) -> int | None:
 
 
 def _serialize_step(step: object, index: int, *, base_url: str = "", project_id: int = 0) -> dict[str, object]:
-    """Serialize a single step, handling shared step references."""
+    """Serialize a single step with its whole tree of nested steps, handling shared step references."""
     actual = _get_raw(step, ["actual_instance"]) or _get_raw(step, ["actual"])
     shared_step_ref = _get_shared_step_ref(step, actual)
     if shared_step_ref is not None:
@@ -470,14 +470,11 @@ def _serialize_step(step: object, index: int, *, base_url: str = "", project_id:
         payload: dict[str, object] = {"index": index, "type": "shared_step", "shared_step_id": shared_step_id}
         if isinstance(shared_step_id, int) and base_url:
             payload["shared_step_url"] = shared_step_url(base_url, project_id, shared_step_id)
-        child_steps = _get_raw(shared_step_ref, ["steps"]) or _get_raw(step, ["steps"])
-        if isinstance(child_steps, list):
-            nested = [
-                _serialize_step(child, ci, base_url=base_url, project_id=project_id)
-                for ci, child in enumerate(child_steps, 1)
-            ]
-            if nested:
-                payload["steps"] = nested
+        nested = _serialize_children(
+            _get_raw(shared_step_ref, ["steps"]) or _get_raw(step, ["steps"]), base_url=base_url, project_id=project_id
+        )
+        if nested:
+            payload["steps"] = nested
         return payload
 
     body = _get_text(actual, ["body", "description", "action"]) or _get_text(step, ["body", "description"]) or "Step"
@@ -487,7 +484,21 @@ def _serialize_step(step: object, index: int, *, base_url: str = "", project_id:
     step_payload: dict[str, object] = {"index": index, "action": body}
     if expected is not None:
         step_payload["expected"] = expected
+    nested = _serialize_children(
+        _get_raw(actual, ["steps"]) or _get_raw(step, ["steps"]), base_url=base_url, project_id=project_id
+    )
+    if nested:
+        step_payload["steps"] = nested
     return step_payload
+
+
+def _serialize_children(child_steps: object, *, base_url: str, project_id: int) -> list[dict[str, object]]:
+    if not isinstance(child_steps, list):
+        return []
+    return [
+        _serialize_step(child, index, base_url=base_url, project_id=project_id)
+        for index, child in enumerate(child_steps, 1)
+    ]
 
 
 def _get_raw(obj: object, names: list[str]) -> object | None:

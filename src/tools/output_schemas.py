@@ -70,7 +70,7 @@ class Attachment(BaseModel):
 
 
 class Step(BaseModel):
-    """A serialized scenario step, including recursive shared-step children."""
+    """A serialized scenario step, including its recursive nested steps."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -80,7 +80,7 @@ class Step(BaseModel):
     expected: str | None = Field(default=None, description="Expected result for an inline step.")
     shared_step_id: int | None = Field(default=None, description="Referenced shared-step identifier.")
     shared_step_url: str | None = Field(default=None, description="Referenced shared-step URL.")
-    steps: list[Step] | None = Field(default=None, description="Nested shared-step children.")
+    steps: list[Step] | None = Field(default=None, description="Nested steps, to any depth.")
 
 
 class EntitySummary(BaseModel):

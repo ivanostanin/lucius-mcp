@@ -169,6 +169,92 @@ def test_serialize_test_case_details_uses_consistent_shared_step_payloads() -> N
     ]
 
 
+def _body_step(
+    body: str, *, expected: str | None = None, steps: list[SharedStepScenarioDtoStepsInner] | None = None
+) -> SharedStepScenarioDtoStepsInner:
+    return SharedStepScenarioDtoStepsInner(
+        actual_instance=StepWithExpected.model_construct(
+            type="BodyStepDto", body=body, body_json=None, expected_result=expected, steps=steps or None
+        )
+    )
+
+
+def test_serialize_test_case_details_returns_the_whole_tree_of_nested_steps() -> None:
+    tc = TestCaseDtoWithCF(id=1, name="Login", tags=[])
+    scenario = TestCaseScenarioV2Dto.model_construct(
+        steps=[
+            _body_step(
+                "Open the page",
+                steps=[
+                    _body_step("Click the menu", expected="Menu opens", steps=[_body_step("Hover the icon")]),
+                    _body_step("Scroll down"),
+                ],
+            ),
+            _body_step("Check the title"),
+        ]
+    )
+    details = TestCaseDetails(test_case=tc, scenario=scenario)
+
+    payload = _serialize_test_case_details(details, base_url="", project_id=7)
+
+    assert payload["steps"] == [
+        {
+            "index": 1,
+            "action": "Open the page",
+            "steps": [
+                {
+                    "index": 1,
+                    "action": "Click the menu",
+                    "expected": "Menu opens",
+                    "steps": [{"index": 1, "action": "Hover the icon"}],
+                },
+                {"index": 2, "action": "Scroll down"},
+            ],
+        },
+        {"index": 2, "action": "Check the title"},
+    ]
+
+
+def test_serialize_test_case_details_nests_regular_steps_inside_shared_steps() -> None:
+    tc = TestCaseDtoWithCF(id=1, name="Login", tags=[])
+    scenario = TestCaseScenarioV2Dto.model_construct(
+        steps=[{"sharedStepId": 42, "steps": [{"body": "Click login", "steps": [{"body": "Type the password"}]}]}]
+    )
+    details = TestCaseDetails(test_case=tc, scenario=scenario)
+
+    payload = _serialize_test_case_details(details, base_url="", project_id=7)
+
+    assert payload["steps"] == [
+        {
+            "index": 1,
+            "type": "shared_step",
+            "shared_step_id": 42,
+            "steps": [{"index": 1, "action": "Click login", "steps": [{"index": 1, "action": "Type the password"}]}],
+        }
+    ]
+
+
+def test_serialize_test_case_details_json_tree_matches_plain_numbering() -> None:
+    tc = TestCaseDtoWithCF(id=1, name="Login", tags=[])
+    scenario = TestCaseScenarioV2Dto.model_construct(
+        steps=[_body_step("A", steps=[_body_step("B", steps=[_body_step("C")]), _body_step("D")]), _body_step("E")]
+    )
+    details = TestCaseDetails(test_case=tc, scenario=scenario)
+
+    def walk(steps: list[dict[str, object]], prefix: str = "") -> list[str]:
+        lines: list[str] = []
+        for step in steps:
+            number = f"{prefix}{step['index']}"
+            lines.append(f"{number}. {step['action']}")
+            lines.extend(walk(step.get("steps") or [], f"{number}."))  # type: ignore[arg-type]
+        return lines
+
+    payload = _serialize_test_case_details(details, base_url="", project_id=7)
+    plain = [line for line in _format_test_case_details(details).splitlines() if line[:1].isdigit()]
+
+    assert walk(payload["steps"]) == plain == ["1. A", "1.1. B", "1.1.1. C", "1.2. D", "2. E"]  # type: ignore[arg-type]
+
+
 def test_serialize_test_case_details_resolves_attachment_step_metadata() -> None:
     tc = TestCaseDtoWithCF(id=1, name="Evidence", tags=[])
     attachment_step = AttachmentStepDto(type="AttachmentStepDto", attachment_id=17)
@@ -630,12 +716,6 @@ def test_format_search_results_with_aql_query() -> None:
     assert "[#1] Failed Test" in text
     assert "Test Case URL: https://example.com/project/1/test-cases/1" in text
     assert "tags: regression" in text
-
-
-def _body_step(body: str) -> SharedStepScenarioDtoStepsInner:
-    return SharedStepScenarioDtoStepsInner(
-        actual_instance=StepWithExpected.model_construct(type="BodyStepDto", body=body)
-    )
 
 
 @pytest.mark.asyncio

@@ -88,6 +88,7 @@ async def test_get_test_case_details_returns_the_steps_of_the_last_result(
     assert payload["id"] == test_case_id
     assert payload["steps_source"] == "last_result"
     assert [step["action"] for step in payload["steps"]] == ["Open the page", "Check the title"]
+    assert [child["action"] for child in payload["steps"][0]["steps"]] == ["Click the menu"]
 
     plain = await get_test_case_details(test_case_id=test_case_id, project_id=project_id, output_format="plain")
     assert "**Steps (from the latest test result):**" in plain

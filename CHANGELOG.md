@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `get_test_case_details` returns the whole tree of nested steps in its JSON output, not only the top level, so it matches the plain output.
+
 ## [v0.17.7] - 2026-12-08
 
 ### Fixed

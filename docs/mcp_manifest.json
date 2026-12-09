@@ -507,7 +507,7 @@
           },
           "Step": {
             "additionalProperties": false,
-            "description": "A serialized scenario step, including recursive shared-step children.",
+            "description": "A serialized scenario step, including its recursive nested steps.",
             "properties": {
               "index": {
                 "description": "One-based step index.",
@@ -593,7 +593,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Nested shared-step children.",
+                "description": "Nested steps, to any depth.",
                 "title": "Steps"
               }
             },
@@ -12931,7 +12931,7 @@
         "$defs": {
           "Step": {
             "additionalProperties": false,
-            "description": "A serialized scenario step, including recursive shared-step children.",
+            "description": "A serialized scenario step, including its recursive nested steps.",
             "properties": {
               "index": {
                 "description": "One-based step index.",
@@ -13017,7 +13017,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Nested shared-step children.",
+                "description": "Nested steps, to any depth.",
                 "title": "Steps"
               }
             },
@@ -13224,7 +13224,7 @@
         "$defs": {
           "Step": {
             "additionalProperties": false,
-            "description": "A serialized scenario step, including recursive shared-step children.",
+            "description": "A serialized scenario step, including its recursive nested steps.",
             "properties": {
               "index": {
                 "description": "One-based step index.",
@@ -13310,7 +13310,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Nested shared-step children.",
+                "description": "Nested steps, to any depth.",
                 "title": "Steps"
               }
             },
