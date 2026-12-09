@@ -21,7 +21,7 @@ continue to return the human-readable text.
 | `update_test_case`            | Idempotently update an existing test case.                  | `test_case_id`, `name`, `steps` |
 | `delete_test_case`            | Soft-delete (archive) a test case.                          | `test_case_id`, `confirm`       |
 | `delete_archived_test_cases`  | Permanently delete archived/deleted test cases.             | `confirm`                       |
-| `get_test_case_details`       | Retrieve complete details and attachment preparation references; call `prepare_attachment_download`, then HTTP GET the returned Lucius URL. | `test_case_id`                  |
+| `get_test_case_details`       | Retrieve complete details and attachment preparation references; call `prepare_attachment_download`, then HTTP GET the returned Lucius URL. Nested steps are returned down to `depth` (2 by default). | `test_case_id`, `depth`         |
 | `get_test_case_custom_fields` | Retrieve only custom field values for a test case.          | `test_case_id`                  |
 
 ## ⚙️ Automation Generation

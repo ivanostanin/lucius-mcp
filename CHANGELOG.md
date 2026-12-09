@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `get_test_case_details` returns nested steps in its JSON output, not only the top level, as the plain output already did. The new `depth` parameter (2 by default; 1 is the top level only) sets how many levels it returns, and a step whose nested steps are cut off reports their number in `omitted_steps`.
+
 ## [v0.17.7] - 2026-12-08
 
 ### Fixed

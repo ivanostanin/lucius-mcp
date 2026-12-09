@@ -9,6 +9,8 @@ from src.tools.output_contract import DEFAULT_OUTPUT_FORMAT, OutputFormat, ToolO
 from src.tools.output_schemas import SearchTestCasesOutput, TestCaseDetailsOutput, output_fields
 from src.utils.links import shared_step_url, test_case_url
 
+DEFAULT_STEP_DEPTH = 2
+
 
 @output_fields("total", "page", "size", "total_pages", "items")
 async def list_test_cases(
@@ -208,6 +210,16 @@ async def get_test_case_details(
     output_format: Annotated[OutputFormat | None, Field(description="Output format: 'json' (default) or 'plain'.")] = (
         DEFAULT_OUTPUT_FORMAT
     ),
+    depth: Annotated[
+        int,
+        Field(
+            ge=1,
+            description=(
+                "Levels of steps to return: 1 is the top level only, 2 (default) adds their nested steps, and so on. "
+                "Pass a large number for every level."
+            ),
+        ),
+    ] = DEFAULT_STEP_DEPTH,
 ) -> ToolOutput:
     """Get complete details of a specific test case.
 
@@ -223,6 +235,8 @@ async def get_test_case_details(
         test_case_id: The unique ID of the test case to retrieve.
         project_id: Optional override for the default Project ID.
         output_format: Output format: 'json' (default) or 'plain'.
+        depth: Levels of steps to return, 2 by default. A step whose nested steps
+            are cut off reports how many in omitted_steps; raise depth to see them.
 
     Returns:
         Formatted test case details including attachment preparation references.
@@ -241,12 +255,13 @@ async def get_test_case_details(
         resolved_project_id = client.get_project()
 
     return render_output(
-        plain=_format_test_case_details(details, base_url=base_url, project_id=resolved_project_id),
+        plain=_format_test_case_details(details, base_url=base_url, project_id=resolved_project_id, depth=depth),
         json_payload=_serialize_test_case_details(
             details,
             base_url=base_url,
             project_id=resolved_project_id,
             owner_test_case_id=test_case_id,
+            depth=depth,
         ),
         output_format=output_format,
     )
@@ -308,7 +323,9 @@ def _serialize_test_case_list_result(
     }
 
 
-def _format_test_case_details(details: TestCaseDetails, *, base_url: str = "", project_id: int = 0) -> str:
+def _format_test_case_details(
+    details: TestCaseDetails, *, base_url: str = "", project_id: int = 0, depth: int | None = None
+) -> str:
     tc = details.test_case
     scenario = details.scenario
 
@@ -331,7 +348,7 @@ def _format_test_case_details(details: TestCaseDetails, *, base_url: str = "", p
             "**Steps (from the latest test result):**" if details.steps_source == "last_result" else "**Steps:**"
         )
         for i, step in enumerate(getattr(scenario, "steps", []) or [], 1):
-            _format_step(step, str(i), lines, base_url=base_url, project_id=project_id)
+            _format_step(step, str(i), lines, base_url=base_url, project_id=project_id, depth=depth)
         lines.append("")
 
     _append_tags(lines, tc)
@@ -347,12 +364,16 @@ def _serialize_test_case_details(
     base_url: str,
     project_id: int,
     owner_test_case_id: int | None = None,
+    depth: int | None = None,
 ) -> dict[str, object]:
     tc = details.test_case
     scenario = details.scenario
 
     raw_steps = getattr(scenario, "steps", []) or []
-    steps = [_serialize_step(step, i, base_url=base_url, project_id=project_id) for i, step in enumerate(raw_steps, 1)]
+    steps = [
+        _serialize_step(step, i, base_url=base_url, project_id=project_id, depth=depth)
+        for i, step in enumerate(raw_steps, 1)
+    ]
 
     custom_fields: list[dict[str, str]] = []
     for cf in getattr(tc, "custom_fields", None) or []:
@@ -461,8 +482,13 @@ def _get_int(obj: object, names: list[str]) -> int | None:
     return value if value > 0 else None
 
 
-def _serialize_step(step: object, index: int, *, base_url: str = "", project_id: int = 0) -> dict[str, object]:
-    """Serialize a single step, handling shared step references."""
+def _serialize_step(
+    step: object, index: int, *, base_url: str = "", project_id: int = 0, depth: int | None = None
+) -> dict[str, object]:
+    """Serialize a step and its nested steps, down to ``depth`` levels (None: every level).
+
+    Shared step references are handled; a step whose nested steps are cut off reports their number.
+    """
     actual = _get_raw(step, ["actual_instance"]) or _get_raw(step, ["actual"])
     shared_step_ref = _get_shared_step_ref(step, actual)
     if shared_step_ref is not None:
@@ -471,23 +497,36 @@ def _serialize_step(step: object, index: int, *, base_url: str = "", project_id:
         if isinstance(shared_step_id, int) and base_url:
             payload["shared_step_url"] = shared_step_url(base_url, project_id, shared_step_id)
         child_steps = _get_raw(shared_step_ref, ["steps"]) or _get_raw(step, ["steps"])
-        if isinstance(child_steps, list):
-            nested = [
-                _serialize_step(child, ci, base_url=base_url, project_id=project_id)
-                for ci, child in enumerate(child_steps, 1)
-            ]
-            if nested:
-                payload["steps"] = nested
-        return payload
+    else:
+        body = (
+            _get_text(actual, ["body", "description", "action"]) or _get_text(step, ["body", "description"]) or "Step"
+        )
+        expected = _get_text(actual, ["expected", "expected_result", "expectedResult"]) or _get_text(
+            step, ["expected", "expected_result", "expectedResult"]
+        )
+        payload = {"index": index, "action": body}
+        if expected is not None:
+            payload["expected"] = expected
+        child_steps = _get_raw(actual, ["steps"]) or _get_raw(step, ["steps"])
 
-    body = _get_text(actual, ["body", "description", "action"]) or _get_text(step, ["body", "description"]) or "Step"
-    expected = _get_text(actual, ["expected", "expected_result", "expectedResult"]) or _get_text(
-        step, ["expected", "expected_result", "expectedResult"]
-    )
-    step_payload: dict[str, object] = {"index": index, "action": body}
-    if expected is not None:
-        step_payload["expected"] = expected
-    return step_payload
+    children = child_steps if isinstance(child_steps, list) else []
+    if children and _depth_reached(depth):
+        payload["omitted_steps"] = len(children)
+    elif children:
+        payload["steps"] = [
+            _serialize_step(child, i, base_url=base_url, project_id=project_id, depth=_next_depth(depth))
+            for i, child in enumerate(children, 1)
+        ]
+    return payload
+
+
+def _depth_reached(depth: int | None) -> bool:
+    """Whether the step at this ``depth`` is the last level to show."""
+    return depth is not None and depth <= 1
+
+
+def _next_depth(depth: int | None) -> int | None:
+    return None if depth is None else depth - 1
 
 
 def _get_raw(obj: object, names: list[str]) -> object | None:
@@ -503,37 +542,35 @@ def _get_raw(obj: object, names: list[str]) -> object | None:
     return None
 
 
-def _format_step(step: object, index: str, out: list[str], *, base_url: str = "", project_id: int = 0) -> None:
+def _format_step(
+    step: object, index: str, out: list[str], *, base_url: str = "", project_id: int = 0, depth: int | None = None
+) -> None:
     actual = _get_raw(step, ["actual_instance"]) or _get_raw(step, ["actual"])
     shared_step_ref = _get_shared_step_ref(step, actual)
 
-    # Detect shared step references
     if shared_step_ref is not None:
         shared_step_id = _get_shared_step_id(shared_step_ref)
         line = f"{index}. [Shared Step] ID: {shared_step_id}"
         if shared_step_id and isinstance(shared_step_id, int) and base_url:
             line += f" ({shared_step_url(base_url, project_id, shared_step_id)})"
-        out.append(line)
-        # Recurse into nested steps if any
         child_steps = _get_raw(shared_step_ref, ["steps"]) or _get_raw(step, ["steps"])
-        if isinstance(child_steps, list):
-            for j, child in enumerate(child_steps, 1):
-                _format_step(child, f"{index}.{j}", out, base_url=base_url, project_id=project_id)
-        return
-
-    body = _get_text(actual, ["body", "description", "action"]) or _get_text(step, ["body", "description"]) or "Step"
-    expected = _get_text(actual, ["expected", "expected_result", "expectedResult"]) or _get_text(
-        step, ["expected", "expected_result", "expectedResult"]
-    )
-    if expected is not None:
-        out.append(f"{index}. {body} → {expected}")
     else:
-        out.append(f"{index}. {body}")
+        body = (
+            _get_text(actual, ["body", "description", "action"]) or _get_text(step, ["body", "description"]) or "Step"
+        )
+        expected = _get_text(actual, ["expected", "expected_result", "expectedResult"]) or _get_text(
+            step, ["expected", "expected_result", "expectedResult"]
+        )
+        line = f"{index}. {body} → {expected}" if expected is not None else f"{index}. {body}"
+        child_steps = _get_raw(actual, ["steps"]) or _get_raw(step, ["steps"])
 
-    child_steps = _get_raw(actual, ["steps"]) or _get_raw(step, ["steps"])
-    if isinstance(child_steps, list):
-        for j, child in enumerate(child_steps, 1):
-            _format_step(child, f"{index}.{j}", out, base_url=base_url, project_id=project_id)
+    children = child_steps if isinstance(child_steps, list) else []
+    if children and _depth_reached(depth):
+        out.append(f"{line} [{len(children)} nested steps not shown, raise depth]")
+        return
+    out.append(line)
+    for j, child in enumerate(children, 1):
+        _format_step(child, f"{index}.{j}", out, base_url=base_url, project_id=project_id, depth=_next_depth(depth))
 
 
 def _get_shared_step_ref(step: object, actual: object | None = None) -> object | None:
