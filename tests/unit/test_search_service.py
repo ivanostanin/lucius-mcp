@@ -255,6 +255,71 @@ def test_serialize_test_case_details_json_tree_matches_plain_numbering() -> None
     assert walk(payload["steps"]) == plain == ["1. A", "1.1. B", "1.1.1. C", "1.2. D", "2. E"]  # type: ignore[arg-type]
 
 
+def _three_level_details() -> TestCaseDetails:
+    scenario = TestCaseScenarioV2Dto.model_construct(
+        steps=[
+            _body_step("A", steps=[_body_step("B", steps=[_body_step("C"), _body_step("C2")]), _body_step("D")]),
+            _body_step("E"),
+        ]
+    )
+    return TestCaseDetails(test_case=TestCaseDtoWithCF(id=1, name="Login", tags=[]), scenario=scenario)
+
+
+def test_serialize_test_case_details_cuts_the_tree_at_depth_and_reports_what_it_omits() -> None:
+    details = _three_level_details()
+
+    top_only = _serialize_test_case_details(details, base_url="", project_id=7, depth=1)
+    two_levels = _serialize_test_case_details(details, base_url="", project_id=7, depth=2)
+    all_levels = _serialize_test_case_details(details, base_url="", project_id=7, depth=3)
+
+    assert top_only["steps"] == [{"index": 1, "action": "A", "omitted_steps": 2}, {"index": 2, "action": "E"}]
+    assert two_levels["steps"] == [
+        {
+            "index": 1,
+            "action": "A",
+            "steps": [
+                {"index": 1, "action": "B", "omitted_steps": 2},
+                {"index": 2, "action": "D"},
+            ],
+        },
+        {"index": 2, "action": "E"},
+    ]
+    assert all_levels["steps"] == _serialize_test_case_details(details, base_url="", project_id=7)["steps"]
+    assert "omitted_steps" not in str(all_levels["steps"])
+
+
+def test_serialize_test_case_details_counts_a_shared_step_as_a_level() -> None:
+    scenario = TestCaseScenarioV2Dto.model_construct(
+        steps=[{"sharedStepId": 42, "steps": [{"body": "Click login", "steps": [{"body": "Type the password"}]}]}]
+    )
+    details = TestCaseDetails(test_case=TestCaseDtoWithCF(id=1, name="Login", tags=[]), scenario=scenario)
+
+    top_only = _serialize_test_case_details(details, base_url="", project_id=7, depth=1)
+    two_levels = _serialize_test_case_details(details, base_url="", project_id=7, depth=2)
+
+    assert top_only["steps"] == [{"index": 1, "type": "shared_step", "shared_step_id": 42, "omitted_steps": 1}]
+    assert two_levels["steps"] == [
+        {
+            "index": 1,
+            "type": "shared_step",
+            "shared_step_id": 42,
+            "steps": [{"index": 1, "action": "Click login", "omitted_steps": 1}],
+        }
+    ]
+
+
+def test_format_test_case_details_cuts_the_tree_at_depth_and_says_what_it_omits() -> None:
+    details = _three_level_details()
+
+    def step_lines(depth: int | None) -> list[str]:
+        text = _format_test_case_details(details, depth=depth)
+        return [line for line in text.splitlines() if line[:1].isdigit()]
+
+    assert step_lines(1) == ["1. A [2 nested steps not shown, raise depth]", "2. E"]
+    assert step_lines(2) == ["1. A", "1.1. B [2 nested steps not shown, raise depth]", "1.2. D", "2. E"]
+    assert step_lines(3) == step_lines(None) == ["1. A", "1.1. B", "1.1.1. C", "1.1.2. C2", "1.2. D", "2. E"]
+
+
 def test_serialize_test_case_details_resolves_attachment_step_metadata() -> None:
     tc = TestCaseDtoWithCF(id=1, name="Evidence", tags=[])
     attachment_step = AttachmentStepDto(type="AttachmentStepDto", attachment_id=17)

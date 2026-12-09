@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastmcp import Client, FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.tools import Tool
 from fastmcp.tools.base import ToolResult
 from mcp.types import TextContent
@@ -9,6 +10,8 @@ from pydantic import ValidationError
 
 import src.tools.search as search_tools
 from src.client import PageTestCaseDto, TestCaseDto, TestCaseScenarioV2Dto
+from src.client.client import StepWithExpected
+from src.client.generated.models.shared_step_scenario_dto_steps_inner import SharedStepScenarioDtoStepsInner
 from src.client.generated.models.test_tag_dto import TestTagDto
 from src.tools.output_contract import render_output
 from src.tools.output_schemas import output_model_for, output_schema_for
@@ -206,6 +209,45 @@ async def test_mcp_client_accepts_test_case_details_in_all_formats(
         assert result.content[0].text == plain
     else:
         assert result.content == []
+
+
+def _nested_scenario() -> TestCaseScenarioV2Dto:
+    def step(body: str, *children: SharedStepScenarioDtoStepsInner) -> SharedStepScenarioDtoStepsInner:
+        return SharedStepScenarioDtoStepsInner(
+            actual_instance=StepWithExpected.model_construct(
+                type="BodyStepDto", body=body, body_json=None, expected_result=None, steps=list(children) or None
+            )
+        )
+
+    return TestCaseScenarioV2Dto.model_construct(steps=[step("A", step("B", step("C")))])
+
+
+@pytest.mark.asyncio
+async def test_mcp_client_returns_two_levels_of_steps_unless_depth_is_given(search_client: _SearchClient) -> None:
+    search_client.get_test_case_scenario.return_value = _nested_scenario()
+    server = FastMCP("depth-regression")
+    server.tool(output_schema=output_schema_for("get_test_case_details"))(
+        wrap_tool_with_telemetry(
+            search_tools.get_test_case_details, output_model=output_model_for("get_test_case_details")
+        )
+    )
+
+    async with Client(server) as client:
+        default = await client.call_tool("get_test_case_details", {"test_case_id": 1, "project_id": 123})
+        top_only = await client.call_tool("get_test_case_details", {"test_case_id": 1, "project_id": 123, "depth": 1})
+        every_level = await client.call_tool(
+            "get_test_case_details", {"test_case_id": 1, "project_id": 123, "depth": 99}
+        )
+        with pytest.raises(ToolError):
+            await client.call_tool("get_test_case_details", {"test_case_id": 1, "project_id": 123, "depth": 0})
+
+    assert default.structured_content["steps"] == [
+        {"index": 1, "action": "A", "steps": [{"index": 1, "action": "B", "omitted_steps": 1}]}
+    ]
+    assert top_only.structured_content["steps"] == [{"index": 1, "action": "A", "omitted_steps": 1}]
+    assert every_level.structured_content["steps"] == [
+        {"index": 1, "action": "A", "steps": [{"index": 1, "action": "B", "steps": [{"index": 1, "action": "C"}]}]}
+    ]
 
 
 def test_mcp_contract_validates_plain_payload() -> None:

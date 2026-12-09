@@ -320,6 +320,12 @@
             ],
             "default": null,
             "description": "Output format: 'json' (default) or 'plain'."
+          },
+          "depth": {
+            "default": 2,
+            "description": "Levels of steps to return: 1 is the top level only, 2 (default) adds their nested steps, and so on. Pass a large number for every level.",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -593,8 +599,22 @@
                   }
                 ],
                 "default": null,
-                "description": "Nested steps, to any depth.",
+                "description": "Nested steps, down to the requested depth.",
                 "title": "Steps"
+              },
+              "omitted_steps": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Number of nested steps left out because of the depth limit.",
+                "title": "Omitted Steps"
               }
             },
             "required": [
@@ -13017,8 +13037,22 @@
                   }
                 ],
                 "default": null,
-                "description": "Nested steps, to any depth.",
+                "description": "Nested steps, down to the requested depth.",
                 "title": "Steps"
+              },
+              "omitted_steps": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Number of nested steps left out because of the depth limit.",
+                "title": "Omitted Steps"
               }
             },
             "required": [
@@ -13310,8 +13344,22 @@
                   }
                 ],
                 "default": null,
-                "description": "Nested steps, to any depth.",
+                "description": "Nested steps, down to the requested depth.",
                 "title": "Steps"
+              },
+              "omitted_steps": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Number of nested steps left out because of the depth limit.",
+                "title": "Omitted Steps"
               }
             },
             "required": [
