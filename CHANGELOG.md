@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.9] - 2026-12-14
+
+### Changed
+- Updated locked runtime dependencies, including Cyclopts 5.7.4, FastMCP 4.2.8, platformdirs 4.14.10, and Uvicorn 0.56.0 (#509).
+- Updated locked tooling dependencies, including Ruff 0.17.7 and zstandard 0.26.0 (#508).
+
 ## [v0.17.8] - 2026-12-09
 
 ### Fixed
@@ -528,7 +534,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.8...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.9...HEAD
+[v0.17.9]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.8...v0.17.9
 [v0.17.8]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.7...v0.17.8
 [v0.17.7]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.6...v0.17.7
 [v0.17.6]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.5...v0.17.6
