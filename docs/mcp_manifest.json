@@ -1,12 +1,12 @@
 {
   "environment": {
-    "fastmcp": "4.2.6",
+    "fastmcp": "4.2.8",
     "mcp": "2.3.0"
   },
   "serverInfo": {
     "name": "lucius-mcp",
     "title": null,
-    "version": "0.17.8",
+    "version": "0.17.9",
     "description": null,
     "websiteUrl": null,
     "icons": null
