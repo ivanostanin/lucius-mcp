@@ -196,7 +196,10 @@ async def upload_test_results(
             description=(
                 "Result objects to append to the launch. Every item requires test_case_id (int) and status "
                 "(passed, failed, broken, skipped, or unknown). Optional fields: start, stop, duration, message, "
-                "name, and full_name. A maximum of 1000 results is accepted per call."
+                "name, full_name, tags (list of strings), links (list of objects with required name and url and "
+                "optional type), and manual "
+                "(boolean, defaults to true). Unsupported fields are rejected. A maximum of 1000 results "
+                "is accepted per call."
             )
         ),
     ],
@@ -209,7 +212,8 @@ async def upload_test_results(
 
     Args:
         launch_id: Launch ID that receives all submitted results.
-        results: Objects with required `test_case_id` and `status`; timestamps, duration, and a message are optional.
+        results: Objects with required `test_case_id` and `status`; timestamps, duration, message, tags, links, and
+            manual mode are optional. `manual` defaults to true.
         project_id: Optional override for the default Project ID.
         output_format: Output format: 'json' (default) or 'plain'.
 

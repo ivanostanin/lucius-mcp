@@ -55,7 +55,10 @@ from src.client.generated.models.test_result_scenario_step_dto import TestResult
 from src.client.generated.models.test_result_scenario_v2_dto import TestResultScenarioV2Dto
 from src.client.generated.models.test_result_scenario_v2_dto_steps_inner import TestResultScenarioV2DtoStepsInner
 from src.client.generated.models.test_status import TestStatus
+from src.client.generated.models.test_tag_dto import TestTagDto
 from src.client.generated.models.upload_attachment_dto import UploadAttachmentDto
+from src.client.generated.models.upload_label_dto import UploadLabelDto
+from src.client.generated.models.upload_link_dto import UploadLinkDto
 from src.client.generated.models.upload_parameter_dto import UploadParameterDto
 from src.client.generated.models.upload_test_fixture_result_dto_steps_inner import UploadTestFixtureResultDtoStepsInner
 from src.client.generated.models.upload_test_result_attachment_step_dto import UploadTestResultAttachmentStepDto
@@ -74,6 +77,7 @@ from src.services.launch_inputs import (
     validate_tags,
 )
 from src.utils.aql import quote_aql_string
+from src.utils.links import normalize_links
 from src.utils.schema_hint import generate_schema_hint
 
 MAX_LAUNCH_RESULT_UPLOAD_BATCH_SIZE = 1000
@@ -965,6 +969,7 @@ class LaunchService:
                         "status": upload_result.status.value.lower() if upload_result.status is not None else None,
                     },
                     index=index,
+                    manual=self._normalize_manual_flag(result.get("manual", True), index=index),
                 )
 
         outcomes = await asyncio.gather(
@@ -1794,7 +1799,13 @@ class LaunchService:
                 response_body=exc.response_body,
             ) from exc
 
-    async def _create_manual_launch_result(self, result: dict[str, Any], *, index: int) -> TestResultDto:
+    async def _create_manual_launch_result(
+        self,
+        result: dict[str, Any],
+        *,
+        index: int,
+        manual: bool = True,
+    ) -> TestResultDto:
         if self._manual_result_attachment_steps(result):
             raise AllureValidationError(
                 f"results[{index}] attachment steps require result_id: upload evidence to an existing manual result "
@@ -1822,7 +1833,7 @@ class LaunchService:
                     name=result_name,
                     full_name=result_full_name,
                     status=status,
-                    manual=True,
+                    manual=manual,
                     external=False,
                     start=start,
                     stop=stop,
@@ -1857,6 +1868,8 @@ class LaunchService:
                         field_name=f"results[{index}].expected_result",
                         allow_empty=True,
                     ),
+                    tags=[TestTagDto(name=tag) for tag in (result.get("tags") or [])],
+                    links=self._build_result_links(result.get("links"), index=index),
                 )
             )
         except AllureNotFoundError as exc:
@@ -2546,6 +2559,8 @@ class LaunchService:
         if not isinstance(result, dict):
             raise AllureValidationError(f"results[{index}] must be a dictionary")
         self._reject_unsupported_launch_upload_identity_fields(result, index=index)
+        self._reject_unknown_launch_upload_fields(result, index=index)
+        self._validate_upload_result_metadata(result, index=index)
 
         test_case_id = result.get("test_case_id")
         if test_case_id is None:
@@ -2633,6 +2648,11 @@ class LaunchService:
                 ),
                 steps=step_dtos,
                 parameters=parameter_dtos,
+                links=[
+                    UploadLinkDto(name=name, url=url, type=link_type)
+                    for name, url, link_type in normalize_links(result.get("links") or [])
+                ],
+                labels=[UploadLabelDto(name="tag", value=tag) for tag in (result.get("tags") or [])],
             )
         except PydanticValidationError as exc:
             hint = generate_schema_hint(UploadTestResultDto)
@@ -2668,6 +2688,74 @@ class LaunchService:
         for field_name in ("uuid", "history_id"):
             if field_name in result:
                 raise AllureValidationError(f"results[{index}].{field_name} is not supported for launch uploads")
+
+    @staticmethod
+    def _reject_unknown_launch_upload_fields(result: dict[str, Any], *, index: int) -> None:
+        supported_fields = {
+            "test_case_id",
+            "status",
+            "start",
+            "stop",
+            "duration",
+            "message",
+            "trace",
+            "description",
+            "precondition",
+            "expected_result",
+            "parameters",
+            "steps",
+            "name",
+            "full_name",
+            "tags",
+            "links",
+            "manual",
+        }
+        unknown_fields = sorted(result.keys() - supported_fields)
+        if unknown_fields:
+            field_name = unknown_fields[0]
+            raise AllureValidationError(f"results[{index}].{field_name} is not supported for launch uploads")
+
+    @classmethod
+    def _validate_upload_result_metadata(cls, result: dict[str, Any], *, index: int) -> None:
+        tags = result.get("tags")
+        try:
+            cls._validate_tags(tags)
+        except AllureValidationError as exc:
+            raise AllureValidationError(f"results[{index}].tags: {exc}") from exc
+
+        links = result.get("links")
+        try:
+            cls._validate_links(links)
+        except AllureValidationError as exc:
+            raise AllureValidationError(f"results[{index}].links: {exc}") from exc
+        if links is not None:
+            for link_index, link in enumerate(links):
+                unsupported_fields = set(link) - {"name", "url", "type"}
+                if unsupported_fields:
+                    field_name = sorted(unsupported_fields)[0]
+                    raise AllureValidationError(f"results[{index}].links[{link_index}].{field_name} is not supported")
+                name = link.get("name")
+                url = link.get("url")
+                if not isinstance(name, str) or not name.strip() or not isinstance(url, str) or not url.strip():
+                    raise AllureValidationError(f"results[{index}].links[{link_index}] requires non-empty name and url")
+
+        manual = result.get("manual", True)
+        if not isinstance(manual, bool):
+            raise AllureValidationError(f"results[{index}].manual must be a boolean")
+
+    @staticmethod
+    def _normalize_manual_flag(value: object, *, index: int) -> bool:
+        if not isinstance(value, bool):
+            raise AllureValidationError(f"results[{index}].manual must be a boolean")
+        return value
+
+    @staticmethod
+    def _build_result_links(links: object, *, index: int) -> list[ExternalLinkDto] | None:
+        if links is None:
+            return None
+        if not isinstance(links, list):
+            raise AllureValidationError(f"results[{index}].links must be a list")
+        return [ExternalLinkDto(name=name, url=url, type=link_type) for name, url, link_type in normalize_links(links)]
 
     def _build_upload_step(
         self,

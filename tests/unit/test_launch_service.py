@@ -1014,6 +1014,91 @@ async def test_add_results_batches_normalized_results_for_a_launch(
     assert first_payload.duration == 250
     assert first_payload.message == "Completed"
     assert second_payload.duration == 300
+    assert first_payload.manual is True
+
+
+@pytest.mark.asyncio
+async def test_add_results_maps_tags_links_and_manual_mode(service: LaunchService, mock_client: MagicMock) -> None:
+    mock_client.create_test_result.return_value = TestResultDto(id=501)
+
+    await service.add_results(
+        launch_id=22,
+        results=[
+            {
+                "test_case_id": 91,
+                "status": "failed",
+                "tags": ["REQ-1"],
+                "links": [{"name": "BUG-1", "url": "https://example.test/BUG-1", "type": "issue"}],
+                "manual": False,
+            }
+        ],
+    )
+
+    payload = mock_client.create_test_result.await_args.args[0]
+    assert payload.manual is False
+    assert [tag.name for tag in payload.tags] == ["REQ-1"]
+    assert [(link.name, link.url, link.type) for link in payload.links] == [
+        ("BUG-1", "https://example.test/BUG-1", "issue")
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("invalid_result", "message"),
+    [
+        ({"unexpected": True}, r"results\[1\]\.unexpected is not supported"),
+        ({"manual": "false"}, r"results\[1\]\.manual must be a boolean"),
+    ],
+)
+async def test_add_results_validates_entire_batch_before_remote_calls(
+    service: LaunchService, mock_client: MagicMock, invalid_result: dict[str, object], message: str
+) -> None:
+    with pytest.raises(AllureValidationError, match=message):
+        await service.add_results(
+            launch_id=22,
+            results=[
+                {"test_case_id": 91, "status": "passed"},
+                {"test_case_id": 92, "status": "failed", **invalid_result},
+            ],
+        )
+
+    mock_client.get_launch.assert_not_awaited()
+    mock_client.create_test_result.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("result", "message"),
+    [
+        ({"test_case_id": 91, "status": "passed", "surprise": True}, r"results\[0\]\.surprise is not supported"),
+        ({"test_case_id": 91, "status": "passed", "manual": "false"}, r"results\[0\]\.manual must be a boolean"),
+        ({"test_case_id": 91, "status": "passed", "tags": [1]}, r"results\[0\]\.tags: Tag at index 0 must be a string"),
+        (
+            {"test_case_id": 91, "status": "passed", "links": [{"name": "BUG"}]},
+            r"links\[0\] requires non-empty name and url",
+        ),
+        (
+            {"test_case_id": 91, "status": "passed", "links": [{"name": " ", "url": "https://example.test"}]},
+            r"links\[0\] requires non-empty name and url",
+        ),
+        (
+            {"test_case_id": 91, "status": "passed", "links": [{"name": "BUG", "url": "url", "type": 2}]},
+            r"results\[0\]\.links: Link at index 0 'type' must be a string",
+        ),
+        (
+            {
+                "test_case_id": 91,
+                "status": "passed",
+                "links": [{"name": "BUG", "url": "https://example.test/BUG", "href": "ignored"}],
+            },
+            r"links\[0\]\.href is not supported",
+        ),
+    ],
+)
+def test_build_upload_test_result_rejects_unknown_or_malformed_fields(
+    service: LaunchService, result: dict[str, object], message: str
+) -> None:
+    with pytest.raises(AllureValidationError, match=message):
+        service._build_upload_test_result(result, index=0)
 
 
 @pytest.mark.asyncio
@@ -1412,6 +1497,7 @@ async def test_submit_manual_test_results_uses_create_fallback_without_result_id
     assert create_payload.launch_id == 13
     assert create_payload.test_case_id == 92
     assert create_payload.status == "passed"
+    assert create_payload.manual is True
     mock_client.resolve_test_result.assert_not_awaited()
 
 
@@ -1428,6 +1514,9 @@ def test_build_upload_test_result_maps_full_payload(service: LaunchService) -> N
             "description": "Longer operator notes",
             "precondition": "Session started",
             "expected_result": "User reaches the dashboard",
+            "tags": ["REQ-1"],
+            "links": [{"name": "BUG-1", "url": "https://example.test/BUG-1", "type": "issue"}],
+            "manual": False,
             "parameters": [
                 {
                     "name": "browser",
@@ -1481,6 +1570,12 @@ def test_build_upload_test_result_maps_full_payload(service: LaunchService) -> N
     assert upload_payload.description == "Longer operator notes"
     assert upload_payload.precondition == "Session started"
     assert upload_payload.expected_result == "User reaches the dashboard"
+    assert upload_payload.labels is not None
+    assert [(label.name, label.value) for label in upload_payload.labels] == [("tag", "REQ-1")]
+    assert upload_payload.links is not None
+    assert [(link.name, link.url, link.type) for link in upload_payload.links] == [
+        ("BUG-1", "https://example.test/BUG-1", "issue")
+    ]
     assert upload_payload.parameters is not None
     assert len(upload_payload.parameters) == 1
     assert upload_payload.parameters[0].name == "browser"
