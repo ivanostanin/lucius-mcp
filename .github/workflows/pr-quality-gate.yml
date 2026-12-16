@@ -77,4 +77,4 @@ jobs:
       labels: |
         org.opencontainers.image.source=https://github.com/${{ github.repository }}
         org.opencontainers.image.description=Pull Request Build #${{ github.event.pull_request.number }}
-      push: true
+      push: ${{ github.event.pull_request.head.repo.fork == false }}
