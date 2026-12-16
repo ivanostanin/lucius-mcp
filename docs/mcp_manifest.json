@@ -10347,7 +10347,7 @@
             "type": "integer"
           },
           "results": {
-            "description": "Result objects to append to the launch. Every item requires test_case_id (int) and status (passed, failed, broken, skipped, or unknown). Optional fields: start, stop, duration, message, name, and full_name. A maximum of 1000 results is accepted per call.",
+            "description": "Result objects to append to the launch. Every item requires test_case_id (int) and status (passed, failed, broken, skipped, or unknown). Optional fields: start, stop, duration, message, name, full_name, tags (list of strings), links (list of objects with required name and url and optional type), and manual (boolean, defaults to true). Unsupported fields are rejected. A maximum of 1000 results is accepted per call.",
             "items": {
               "additionalProperties": true,
               "type": "object"

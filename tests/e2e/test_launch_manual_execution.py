@@ -67,7 +67,7 @@ async def test_upload_results_to_launch_creates_results_in_one_bulk_submission(
     cleanup_tracker: CleanupTracker,
     test_run_id: str,
 ) -> None:
-    """Verify the launch-scoped upload tool creates multiple external results."""
+    """Verify launch-scoped result metadata persists in sandbox TestOps (NFR11)."""
     launch_service = LaunchService(allure_client)
     launch, test_case = await _create_launch_with_test_case(
         allure_client,
@@ -84,12 +84,17 @@ async def test_upload_results_to_launch_creates_results_in_one_bulk_submission(
                 "test_case_id": test_case.id,
                 "status": "passed",
                 "message": "Uploaded by launch-scoped API",
+                "manual": False,
+                "tags": [f"{test_run_id}-REQ-1"],
+                "links": [{"name": f"{test_run_id}-BUG-1", "url": "https://example.test/BUG-1", "type": "issue"}],
             },
             {
                 "test_case_id": test_case.id,
                 "status": "failed",
                 "duration": 100,
                 "message": "Second externally reported result",
+                "tags": [f"{test_run_id}-REQ-2"],
+                "links": [{"name": f"{test_run_id}-BUG-2", "url": "https://example.test/BUG-2"}],
             },
         ],
     )
@@ -101,6 +106,26 @@ async def test_upload_results_to_launch_creates_results_in_one_bulk_submission(
         created_result = await allure_client.get_test_result(result_id)
         assert created_result.launch_id == launch.id
         assert created_result.test_case_id == test_case.id
+
+    automated_result = await allure_client.get_test_result(upload.result_ids[0])
+    assert automated_result.manual is False
+    assert automated_result.tags is not None
+    assert any(tag.name == f"{test_run_id}-REQ-1" for tag in automated_result.tags)
+    assert automated_result.links is not None
+    assert any(
+        link.name == f"{test_run_id}-BUG-1" and link.url == "https://example.test/BUG-1" and link.type == "issue"
+        for link in automated_result.links
+    )
+
+    default_manual_result = await allure_client.get_test_result(upload.result_ids[1])
+    assert default_manual_result.manual is True
+    assert default_manual_result.tags is not None
+    assert any(tag.name == f"{test_run_id}-REQ-2" for tag in default_manual_result.tags)
+    assert default_manual_result.links is not None
+    assert any(
+        link.name == f"{test_run_id}-BUG-2" and link.url == "https://example.test/BUG-2" and link.type is None
+        for link in default_manual_result.links
+    )
 
     refreshed_launch = await launch_service.get_launch(launch.id)
     assert refreshed_launch.id == launch.id
