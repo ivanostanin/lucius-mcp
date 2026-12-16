@@ -1,7 +1,7 @@
 import logging
 import re
 from dataclasses import dataclass
-from typing import TypedDict, cast
+from typing import TypedDict
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -354,6 +354,9 @@ class TestCaseService:
         Returns:
             The updated test case.
         """
+        # 0. Validate step input the same way create_test_case does
+        self._validate_steps(data.steps)
+
         # 1. Fetch current state for idempotency and partial updates
         current_case = await self.get_test_case(test_case_id)
         project_id = current_case.project_id or self._project_id
@@ -1075,10 +1078,11 @@ class TestCaseService:
                 for sa in step_attachments:
                     if isinstance(sa, dict):
                         att_row = await self._attachment_service.upload_attachment(test_case_id, sa)
+                        att_name = att_row.name if isinstance(att_row.name, str) else None
                         children.append(
                             SharedStepScenarioDtoStepsInner(
                                 actual_instance=AttachmentStepDtoWithName(
-                                    type="AttachmentStepDto", attachment_id=att_row.id, name=att_row.name
+                                    type="AttachmentStepDto", attachment_id=att_row.id, name=att_name
                                 )
                             )
                         )
@@ -1121,8 +1125,8 @@ class TestCaseService:
         if len(name) > MAX_NAME_LENGTH:
             raise AllureValidationError(f"Test case name must be {MAX_NAME_LENGTH} characters or less.")
 
-    def _validate_steps(self, steps: list[dict[str, object]] | None) -> None:  # noqa: C901
-        """Validate steps list structure and content."""
+    def _validate_steps(self, steps: list[dict[str, object]] | None) -> None:
+        """Validate steps list structure and content (recursively)."""
         if steps is None:
             return
 
@@ -1135,35 +1139,59 @@ class TestCaseService:
                 raise AllureValidationError(
                     f"Step at index {i} must be a dictionary, got {type(step).__name__}", suggestions=[hint]
                 )
+            self._validate_step_fields(step, f"Step {i}")
 
-            action = step.get("action")
-            expected = step.get("expected")
-            step_attachments = step.get("attachments")
+    def _validate_step_fields(self, step: dict[str, object], label: str) -> None:  # noqa: C901
+        """Validate one step dictionary, including its nested steps."""
+        action = step.get("action")
+        expected = step.get("expected")
+        step_attachments = step.get("attachments")
+        nested_steps = step.get("steps")
 
-            if action is not None and not isinstance(action, str):
-                raise AllureValidationError(f"Step {i}: 'action' must be a string, got {type(action).__name__}")
-            if action and len(action) > MAX_BODY_LENGTH:
-                raise AllureValidationError(f"Step {i}: 'action' must be {MAX_BODY_LENGTH} characters or less")
+        if action is None:
+            raise AllureValidationError(f"{label}: 'action' is required and must be a non-empty string")
+        if not isinstance(action, str):
+            raise AllureValidationError(f"{label}: 'action' must be a string, got {type(action).__name__}")
+        if not action.strip():
+            raise AllureValidationError(f"{label}: 'action' is required and must be a non-empty string")
+        if len(action) > MAX_BODY_LENGTH:
+            raise AllureValidationError(f"{label}: 'action' must be {MAX_BODY_LENGTH} characters or less")
 
-            if expected is not None and not isinstance(expected, str):
-                raise AllureValidationError(f"Step {i}: 'expected' must be a string, got {type(expected).__name__}")
-            if expected and len(expected) > MAX_BODY_LENGTH:
-                raise AllureValidationError(f"Step {i}: 'expected' must be {MAX_BODY_LENGTH} characters or less")
+        if expected is not None and not isinstance(expected, str):
+            raise AllureValidationError(f"{label}: 'expected' must be a string, got {type(expected).__name__}")
+        if expected and len(expected) > MAX_BODY_LENGTH:
+            raise AllureValidationError(f"{label}: 'expected' must be {MAX_BODY_LENGTH} characters or less")
 
-            if step_attachments is not None:
-                if not isinstance(step_attachments, list):
+        if step_attachments is not None:
+            if not isinstance(step_attachments, list):
+                hint = generate_schema_hint(AttachmentStepDto)
+                raise AllureValidationError(
+                    f"{label}: 'attachments' must be a list, got {type(step_attachments).__name__}",
+                    suggestions=[hint],
+                )
+            for j, att in enumerate(step_attachments):
+                if not isinstance(att, dict):
                     hint = generate_schema_hint(AttachmentStepDto)
                     raise AllureValidationError(
-                        f"Step {i}: 'attachments' must be a list, got {type(step_attachments).__name__}",
+                        f"{label}, attachment {j}: must be a dictionary, got {type(att).__name__}",
                         suggestions=[hint],
                     )
-                for j, att in enumerate(step_attachments):
-                    if not isinstance(att, dict):
-                        hint = generate_schema_hint(AttachmentStepDto)
-                        raise AllureValidationError(
-                            f"Step {i}, attachment {j}: must be a dictionary, got {type(att).__name__}",
-                            suggestions=[hint],
-                        )
+
+        if nested_steps is not None:
+            if not isinstance(nested_steps, list):
+                hint = generate_schema_hint(ScenarioStepCreateDto)
+                raise AllureValidationError(
+                    f"{label}: 'steps' must be a list, got {type(nested_steps).__name__}",
+                    suggestions=[hint],
+                )
+            for j, child in enumerate(nested_steps):
+                if not isinstance(child, dict):
+                    hint = generate_schema_hint(ScenarioStepCreateDto)
+                    raise AllureValidationError(
+                        f"{label}, step at index {j} must be a dictionary, got {type(child).__name__}",
+                        suggestions=[hint],
+                    )
+                self._validate_step_fields(child, f"{label}.{j}")
 
     def _validate_tags(self, tags: list[str] | None) -> None:
         """Validate tags list."""
@@ -1606,6 +1634,10 @@ class TestCaseService:
     ) -> int | None:
         """Add steps to a test case using separate API calls.
 
+        Uses the same step dict -> DTO builder and recursive creation as
+        update_test_case, so nested steps and step attachments are created at
+        every level.
+
         Args:
             test_case_id: Test case ID to add steps to.
             steps: List of step definitions.
@@ -1617,67 +1649,9 @@ class TestCaseService:
         if not steps:
             return last_step_id
 
-        for s in steps:
-            action = str(s.get("action", ""))
-            expected = str(s.get("expected", ""))
-            step_attachments = cast(list[dict[str, str]], s.get("attachments", []))
-
-            current_parent_id: int | None = None
-            last_child_id: int | None = None
-
-            # Action Step (body step)
-            if action:
-                step_dto = self._build_scenario_step_dto(test_case_id=test_case_id, body=action)
-                response = await self._client.create_scenario_step(
-                    test_case_id=test_case_id,
-                    step=step_dto,
-                    after_id=last_step_id,
-                    with_expected_result=bool(expected),
-                )
-                current_parent_id = response.created_step_id
-                last_step_id = current_parent_id
-
-                # If expected result logic matches HAR:
-                # 1. We called create with withExpectedResult=True
-                # 2. We get response with scenario mapping
-                # 3. We find expectedResultId for our step
-                # 4. We add the expected result text as a child of that expectedResultId
-                if (
-                    expected
-                    and current_parent_id is not None
-                    and response.scenario
-                    and response.scenario.scenario_steps
-                ):
-                    # Find our step in the scenario to get expectedResultId
-                    step_info = response.scenario.scenario_steps.get(str(current_parent_id))
-                    if step_info and step_info.expected_result_id:
-                        await self._client.create_scenario_step(
-                            test_case_id=test_case_id,
-                            step=self._build_scenario_step_dto(
-                                test_case_id=test_case_id,
-                                body=expected,
-                                parent_id=step_info.expected_result_id,
-                            ),
-                            after_id=None,
-                        )
-
-                # Step Attachments (added as children of the action step)
-                if step_attachments and isinstance(step_attachments, list):
-                    for sa in step_attachments:
-                        if isinstance(sa, dict):
-                            attachment_row = await self._attachment_service.upload_attachment(test_case_id, sa)
-                            attachment_step_dto = self._build_scenario_step_dto(
-                                test_case_id=test_case_id,
-                                attachment_id=attachment_row.id,
-                                parent_id=current_parent_id,
-                            )
-                            attachment_response = await self._client.create_scenario_step(
-                                test_case_id=test_case_id,
-                                step=attachment_step_dto,
-                                after_id=last_child_id,
-                            )
-                            last_child_id = attachment_response.created_step_id
-
+        step_dtos = await self._build_steps_dtos_from_list(test_case_id, steps)
+        for step_dto in step_dtos:
+            last_step_id = await self._recursive_add_step(test_case_id, step_dto, after_id=last_step_id)
         return last_step_id
 
     async def _recreate_scenario(self, test_case_id: int, steps: list[SharedStepScenarioDtoStepsInner]) -> None:
