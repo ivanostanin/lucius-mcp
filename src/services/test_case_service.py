@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypedDict
 
@@ -37,6 +38,7 @@ from src.client.generated.models.test_case_patch_v2_dto import TestCasePatchV2Dt
 from src.client.generated.models.test_case_scenario_v2_dto import TestCaseScenarioV2Dto
 from src.services.attachment_service import AttachmentService
 from src.services.test_layer_service import TestLayerService
+from src.utils.links import normalize_links
 from src.utils.schema_hint import generate_schema_hint
 
 # Maximum lengths based on API constraints
@@ -86,6 +88,14 @@ class TestCaseUpdate:
     clear_issues: bool | None = None
     integration_id: int | None = None
     integration_name: str | None = None
+
+
+@dataclass
+class TestCaseUpdateResult:
+    """Updated case and descriptions of fields whose persisted values changed."""
+
+    test_case: TestCaseDto
+    changes: list[str]
 
 
 @dataclass
@@ -343,6 +353,133 @@ class TestCaseService:
         resolved_dtos = await self._build_custom_field_dtos(self._project_id, custom_fields)
         await self._client.update_test_case_custom_fields(test_case_id, resolved_dtos)
         return resolved_dtos
+
+    async def update_test_case_with_changes(  # noqa: C901
+        self, test_case_id: int, data: TestCaseUpdate
+    ) -> TestCaseUpdateResult:
+        """Update a case and describe only changes observed in persisted state."""
+        # Preserve the existing validation order: reject malformed steps before
+        # making any reads that could fail for unrelated API reasons.
+        self._validate_steps(data.steps)
+        before_case = await self.get_test_case(test_case_id)
+        before_scenario = None
+        if data.steps is not None or data.attachments is not None:
+            before_scenario = await self._client.get_test_case_scenario(test_case_id)
+        before_custom_fields = None
+        if data.custom_fields is not None:
+            before_custom_fields = await self.get_test_case_custom_fields_values(test_case_id)
+
+        updated_case = await self.update_test_case(test_case_id, data)
+
+        changes: list[str] = []
+        scalar_specs: tuple[tuple[str, str, Callable[[object], str]], ...] = (
+            ("name", "name", lambda value: f"name='{value}'"),
+            ("description", "description", lambda _value: "description"),
+            ("precondition", "precondition", lambda _value: "precondition updated"),
+            ("automated", "automated", lambda value: f"automated={value}"),
+            ("expected_result", "expected_result", lambda _value: "expected result updated"),
+        )
+        for field_name, _label, formatter in scalar_specs:
+            before_value = getattr(before_case, field_name, None)
+            after_value = getattr(updated_case, field_name, None)
+            if before_value != after_value:
+                changes.append(formatter(after_value))
+
+        before_tag_names = sorted(tag.name for tag in before_case.tags or [] if tag.name)
+        after_tag_names = sorted(tag.name for tag in updated_case.tags or [] if tag.name)
+        if before_tag_names != after_tag_names:
+            changes.append("tags updated")
+
+        before_status = before_case.status.id if before_case.status else None
+        after_status = updated_case.status.id if updated_case.status else None
+        if before_status != after_status:
+            changes.append("status updated")
+        before_layer = before_case.test_layer.id if before_case.test_layer else None
+        after_layer = updated_case.test_layer.id if updated_case.test_layer else None
+        if before_layer != after_layer:
+            changes.append("test layer updated")
+        before_workflow = before_case.workflow.id if before_case.workflow else None
+        after_workflow = updated_case.workflow.id if updated_case.workflow else None
+        if before_workflow != after_workflow:
+            changes.append("workflow updated")
+        if normalize_links(before_case.links or []) != normalize_links(updated_case.links or []):
+            changes.append("links updated")
+
+        if before_scenario is not None:
+            after_scenario = await self._client.get_test_case_scenario(test_case_id)
+            before_step_signatures, before_attachment_signatures = self._scenario_change_signatures(before_scenario)
+            after_step_signatures, after_attachment_signatures = self._scenario_change_signatures(after_scenario)
+            if data.steps is not None and before_step_signatures != after_step_signatures:
+                changes.append("steps updated")
+            if data.attachments is not None and before_attachment_signatures != after_attachment_signatures:
+                changes.append("attachments updated")
+
+        if before_custom_fields is not None:
+            after_custom_fields = await self.get_test_case_custom_fields_values(test_case_id)
+            before_normalized = self._normalize_custom_field_values_map(before_custom_fields, drop_empty=False)
+            after_normalized = self._normalize_custom_field_values_map(after_custom_fields, drop_empty=False)
+            if before_normalized != after_normalized:
+                changes.append("custom fields updated")
+
+        before_issues = self._issue_identities(before_case)
+        after_issues = self._issue_identities(updated_case)
+        added_issues = sorted(after_issues.keys() - before_issues.keys())
+        removed_issues = sorted(before_issues.keys() - after_issues.keys())
+        if data.clear_issues and before_issues and not after_issues:
+            changes.append("cleared all issues")
+        else:
+            if added_issues:
+                names = sorted(after_issues[issue] for issue in added_issues)
+                changes.append(f"added {len(added_issues)} issues ({', '.join(names)})")
+            if removed_issues:
+                names = sorted(before_issues[issue] for issue in removed_issues)
+                changes.append(f"removed {len(removed_issues)} issues ({', '.join(names)})")
+
+        return TestCaseUpdateResult(test_case=updated_case, changes=changes)
+
+    @staticmethod
+    def _scenario_change_signatures(scenario: TestCaseScenarioV2Dto) -> tuple[list[object], list[object]]:
+        """Split scenario entries into body/shared steps and top-level attachments."""
+        step_signatures: list[object] = []
+        attachment_signatures: list[object] = []
+        for wrapper in scenario.steps or []:
+            actual = wrapper.actual_instance
+            if actual is None:
+                signature = wrapper.model_dump(mode="json", exclude_none=True)
+                step_signatures.append(TestCaseService._remove_scenario_ids(signature))
+                continue
+            signature = actual.model_dump(mode="json", exclude_none=True)
+            normalized_signature = TestCaseService._remove_scenario_ids(signature)
+            target = attachment_signatures if isinstance(actual, AttachmentStepDto) else step_signatures
+            target.append(normalized_signature)
+        return step_signatures, attachment_signatures
+
+    @staticmethod
+    def _issue_identities(case: TestCaseDto) -> dict[tuple[str, int | None], str]:
+        """Return issue identities with names for display and IDs as a fallback."""
+        issue_identities: dict[tuple[str, int | None], str] = {}
+        for issue in getattr(case, "issues", None) or []:
+            name = getattr(issue, "name", None)
+            issue_id = getattr(issue, "id", None)
+            if not name and issue_id is None:
+                continue
+            integration_id = getattr(issue, "integration_id", None)
+            identity = (name.casefold() if name else f"id:{issue_id}", integration_id)
+            issue_identities[identity] = name or f"id:{issue_id}"
+        return issue_identities
+
+    @staticmethod
+    def _remove_scenario_ids(value: object) -> object:
+        """Strip server-generated IDs so recreated equivalent steps compare equal."""
+        if isinstance(value, dict):
+            return {
+                key: TestCaseService._remove_scenario_ids(item)
+                for key, item in value.items()
+                if key not in {"id", "step_id", "stepId"}
+            }
+        if isinstance(value, list):
+            return [TestCaseService._remove_scenario_ids(item) for item in value]
+        return value
 
     async def update_test_case(self, test_case_id: int, data: TestCaseUpdate) -> TestCaseDto:  # noqa: C901
         """Update an existing test case.

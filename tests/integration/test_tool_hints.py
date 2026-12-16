@@ -169,8 +169,10 @@ async def test_create_test_case_tool_forwards_test_layers(monkeypatch):
 @pytest.mark.asyncio
 async def test_update_test_case_tool_summary_includes_test_layer(monkeypatch):
     service = AsyncMock()
-    service.get_test_case.return_value = MagicMock(id=1, name="Test", test_layer=None)
-    service.update_test_case.return_value = MagicMock(id=1, name="Test")
+    service.update_test_case_with_changes.return_value = MagicMock(
+        test_case=MagicMock(id=1, name="Test"),
+        changes=["test layer updated"],
+    )
 
     class DummyClient:
         async def __aenter__(self):
@@ -196,8 +198,7 @@ async def test_update_test_case_tool_summary_includes_test_layer(monkeypatch):
     assert result.content == []
     assert result.structured_content["summary"] == "test layer updated"
     assert result.structured_content["changes"] == ["test layer updated"]
-    service.get_test_case.assert_called_once_with(1)
-    service.update_test_case.assert_called_once()
+    service.update_test_case_with_changes.assert_called_once()
 
 
 @pytest.mark.asyncio

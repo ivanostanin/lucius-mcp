@@ -174,18 +174,6 @@ def test_search_formatters_serialize_details_and_pagination() -> None:
 
 @pytest.mark.asyncio
 async def test_update_test_case_reports_all_change_categories(monkeypatch: pytest.MonkeyPatch) -> None:
-    current_case = SimpleNamespace(
-        id=10,
-        name="Old",
-        description="old desc",
-        tags=[SimpleNamespace(name="old")],
-        automated=False,
-        expected_result="old expected",
-        status=SimpleNamespace(id=1),
-        test_layer=SimpleNamespace(id=1),
-        workflow=SimpleNamespace(id=1),
-        links=[{"name": "old", "url": "https://old.example"}],
-    )
     updated_case = SimpleNamespace(
         id=10,
         name="New",
@@ -197,14 +185,28 @@ async def test_update_test_case_reports_all_change_categories(monkeypatch: pytes
         def __init__(self, client: object) -> None:
             self.client = client
 
-        async def get_test_case(self, test_case_id: int) -> object:
-            assert test_case_id == 10
-            return current_case
-
-        async def update_test_case(self, test_case_id: int, update_data: object) -> object:
+        async def update_test_case_with_changes(self, test_case_id: int, update_data: object) -> object:
             assert test_case_id == 10
             assert update_data.name == "New"
-            return updated_case
+            changes = [
+                "name='New'",
+                "description",
+                "precondition updated",
+                "steps updated",
+                "tags updated",
+                "attachments updated",
+                "custom fields updated",
+                "automated=True",
+                "expected result updated",
+                "status updated",
+                "test layer updated",
+                "workflow updated",
+                "links updated",
+                "added 1 issues (ABC-1)",
+                "removed 1 issues (ABC-2)",
+                "cleared all issues",
+            ]
+            return SimpleNamespace(test_case=updated_case, changes=changes)
 
     client = SimpleNamespace(get_base_url=lambda: BASE_URL, get_project=lambda: PROJECT_ID)
     monkeypatch.setattr(update_tool.AllureClient, "from_env", lambda project=None: AsyncClientContext(client))

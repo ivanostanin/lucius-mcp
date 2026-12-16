@@ -6,11 +6,11 @@ from src.client import AllureClient
 from src.services.test_case_service import TestCaseService, TestCaseUpdate
 from src.tools.output_contract import DEFAULT_OUTPUT_FORMAT, OutputFormat, ToolOutput, render_output
 from src.tools.output_schemas import output_fields
-from src.utils.links import normalize_links, test_case_url
+from src.utils.links import test_case_url
 
 
 @output_fields("requires_confirmation", "action", "test_case_id", "id", "name", "summary", "changes", "url")
-async def update_test_case(  # noqa: C901
+async def update_test_case(
     test_case_id: Annotated[int, Field(description="The ID of the test case to update")],
     name: Annotated[str | None, Field(description="New name for the test case")] = None,
     description: Annotated[str | None, Field(description="New description")] = None,
@@ -140,7 +140,6 @@ async def update_test_case(  # noqa: C901
 
     async with AllureClient.from_env(project=project_id) as client:
         service = TestCaseService(client=client)
-        current_case = await service.get_test_case(test_case_id)
         url = test_case_url(client.get_base_url(), client.get_project(), test_case_id)
         update_data = TestCaseUpdate(
             name=name,
@@ -164,68 +163,9 @@ async def update_test_case(  # noqa: C901
             integration_name=integration_name,
         )
 
-        updated_case = await service.update_test_case(test_case_id, update_data)
-
-        # Build confirmation message
-        changes: list[str] = []
-
-        if name is not None and name != getattr(current_case, "name", None):
-            changes.append(f"name='{updated_case.name}'")
-        if description is not None and description != getattr(current_case, "description", None):
-            changes.append("description")
-        if steps is not None:
-            changes.append("steps updated")
-
-        if tags is not None:
-            current_tags = current_case.tags if isinstance(current_case.tags, list) else []
-            current_tag_names: list[str] = []
-            for tag in current_tags:
-                tag_name = getattr(tag, "name", None)
-                if isinstance(tag_name, str):
-                    current_tag_names.append(tag_name)
-            current_tag_names.sort()
-            new_tag_names = sorted(tags)
-            if current_tag_names != new_tag_names:
-                changes.append("tags updated")
-
-        if attachments is not None:
-            changes.append("attachments updated")
-        if custom_fields is not None:
-            changes.append("custom fields updated")
-        if automated is not None and automated != getattr(current_case, "automated", None):
-            changes.append(f"automated={updated_case.automated}")
-        if expected_result is not None and expected_result != getattr(current_case, "expected_result", None):
-            changes.append("expected result updated")
-        if status_id is not None:
-            current_status = getattr(current_case, "status", None)
-            current_status_id = getattr(current_status, "id", None) if current_status else None
-            if status_id != current_status_id:
-                changes.append("status updated")
-        if test_layer_id is not None or test_layer_name is not None:
-            current_test_layer = getattr(current_case, "test_layer", None)
-            current_test_layer_id = getattr(current_test_layer, "id", None) if current_test_layer else None
-
-            updated_test_layer = getattr(updated_case, "test_layer", None)
-            updated_test_layer_id = getattr(updated_test_layer, "id", None) if updated_test_layer else None
-
-            if updated_test_layer_id != current_test_layer_id:
-                changes.append("test layer updated")
-        if workflow_id is not None:
-            current_workflow = getattr(current_case, "workflow", None)
-            current_workflow_id = getattr(current_workflow, "id", None) if current_workflow else None
-            if workflow_id != current_workflow_id:
-                changes.append("workflow updated")
-        if links is not None:
-            current_links = current_case.links if isinstance(current_case.links, list) else []
-            if normalize_links(current_links) != normalize_links(links):
-                changes.append("links updated")
-
-        if issues:
-            changes.append(f"added {len(issues)} issues ({', '.join(issues)})")
-        if remove_issues:
-            changes.append(f"removed {len(remove_issues)} issues ({', '.join(remove_issues)})")
-        if clear_issues:
-            changes.append("cleared all issues")
+        update_result = await service.update_test_case_with_changes(test_case_id, update_data)
+        updated_case = update_result.test_case
+        changes = update_result.changes
 
         summary = ", ".join(changes) if changes else "No changes made (idempotent)"
         message = f"Test Case {updated_case.id} updated successfully. Changes: {summary}\nTest Case URL: {url}"
