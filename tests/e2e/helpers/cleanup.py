@@ -8,6 +8,7 @@ from src.services import (
     CustomFieldValueService,
     DefectService,
     PlanService,
+    SharedStepService,
     TestCaseService,
     TestHierarchyService,
     TestLayerService,
@@ -46,6 +47,7 @@ class CleanupTracker:
         self._test_cases: list[int] = []
         self._purged_test_cases: set[int] = set()
         self._shared_steps: list[int] = []
+        self._purged_shared_steps: set[int] = set()
         self._test_layers: list[int] = []
         self._test_suites: list[int] = []
         self._test_plans: list[int] = []
@@ -64,13 +66,16 @@ class CleanupTracker:
         if purge:
             self._purged_test_cases.add(test_case_id)
 
-    def track_shared_step(self, step_id: int) -> None:
+    def track_shared_step(self, step_id: int, *, purge: bool = False) -> None:
         """Track a shared step for cleanup.
 
         Args:
             step_id: ID of the shared step to track
+            purge: Also remove the shared step permanently after archiving it
         """
         self._shared_steps.append(step_id)
+        if purge:
+            self._purged_shared_steps.add(step_id)
 
     def track_test_layer(self, layer_id: int) -> None:
         """Track a test layer for cleanup.
@@ -228,9 +233,12 @@ class CleanupTracker:
         import logging
 
         logger = logging.getLogger(__name__)
+        service = SharedStepService(self._client)
         for step_id in self._shared_steps:
             try:
-                await self._client.delete_shared_step(step_id)
+                await service.delete_shared_step(step_id)
+                if step_id in self._purged_shared_steps:
+                    await service.cleanup_archived(shared_step_ids=[step_id])
             except Exception as e:
                 logger.warning(f"Failed to cleanup shared step {step_id}: {e}")
 
