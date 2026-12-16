@@ -20,7 +20,7 @@ continue to return the human-readable text.
 | `create_test_case`            | Create a new test case with steps, tags, and custom fields. | `name`, `steps`, `tags`         |
 | `update_test_case`            | Idempotently update an existing test case.                  | `test_case_id`, `name`, `steps` |
 | `delete_test_case`            | Soft-delete (archive) a test case.                          | `test_case_id`, `confirm`       |
-| `delete_archived_test_cases`  | Permanently delete archived/deleted test cases.             | `confirm`                       |
+| `delete_archived_test_cases`  | Preview or permanently delete selected archived/deleted test cases. | `test_case_ids`, `confirm`      |
 | `get_test_case_details`       | Retrieve complete details and attachment preparation references; call `prepare_attachment_download`, then HTTP GET the returned Lucius URL. Nested steps are returned down to `depth` (2 by default). | `test_case_id`, `depth`         |
 | `get_test_case_custom_fields` | Retrieve only custom field values for a test case.          | `test_case_id`                  |
 
@@ -59,7 +59,7 @@ returns the resolved canonical metadata list.
 | `list_shared_steps`  | Find existing shared steps.                   | `search`, `page`                 |
 | `update_shared_step` | Update an existing shared step library entry. | `step_id`, `name`                |
 | `delete_shared_step` | Soft-delete (archive) a shared step.          | `step_id`, `confirm`             |
-| `delete_archived_shared_steps` | Permanently delete archived shared steps.    | `confirm`                        |
+| `delete_archived_shared_steps` | Preview or permanently delete selected archived shared steps. | `shared_step_ids`, `confirm`    |
 | `link_shared_step`   | Reference a shared step within a test case.   | `test_case_id`, `shared_step_id` |
 | `unlink_shared_step` | Remove a shared step reference.               | `test_case_id`, `shared_step_id` |
 

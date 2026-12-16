@@ -1324,13 +1324,28 @@
     {
       "name": "delete_archived_test_cases",
       "title": "Delete Archived Test Cases",
-      "description": "Permanently delete all archived/deleted test cases in the current project.",
+      "description": "Preview or permanently delete archived/deleted test cases in the current project.",
       "inputSchema": {
         "properties": {
           "confirm": {
             "default": false,
             "description": "Must be set to True to proceed.",
             "type": "boolean"
+          },
+          "test_case_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional IDs to permanently delete. Omit to target all archived test cases in the project."
           },
           "project_id": {
             "anyOf": [
@@ -1403,6 +1418,45 @@
             ],
             "default": null,
             "title": "Deleted Count"
+          },
+          "would_delete_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Would Delete Count"
+          },
+          "test_case_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Test Case Ids"
+          },
+          "dry_run": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dry Run"
           }
         },
         "type": "object",
@@ -12662,13 +12716,28 @@
     {
       "name": "delete_archived_shared_steps",
       "title": "Delete Archived Shared Steps",
-      "description": "Permanently delete all archived shared steps in the current project.",
+      "description": "Preview or permanently delete archived shared steps in the current project.",
       "inputSchema": {
         "properties": {
           "confirm": {
             "default": false,
             "description": "Must be set to True to proceed.",
             "type": "boolean"
+          },
+          "shared_step_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional IDs to permanently delete. Omit to target all archived shared steps in the project."
           },
           "project_id": {
             "anyOf": [
@@ -12741,6 +12810,45 @@
             ],
             "default": null,
             "title": "Deleted Count"
+          },
+          "would_delete_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Would Delete Count"
+          },
+          "shared_step_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shared Step Ids"
+          },
+          "dry_run": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dry Run"
           }
         },
         "type": "object",
