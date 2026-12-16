@@ -246,11 +246,25 @@ def test_test_result_attachment_schema_rejects_removed_storage_key() -> None:
         ),
         (
             "delete_archived_test_cases",
-            {"requires_confirmation": True, "action": "delete_archived_test_cases"},
+            {
+                "dry_run": True,
+                "deleted_count": 0,
+                "would_delete_count": 2,
+                "test_case_ids": [101, 102],
+                "requires_confirmation": True,
+                "action": "delete_archived_test_cases",
+            },
         ),
         (
             "delete_archived_shared_steps",
-            {"requires_confirmation": True, "action": "delete_archived_shared_steps"},
+            {
+                "dry_run": True,
+                "deleted_count": 0,
+                "would_delete_count": 1,
+                "shared_step_ids": [11],
+                "requires_confirmation": True,
+                "action": "delete_archived_shared_steps",
+            },
         ),
         (
             "delete_unused_custom_fields",

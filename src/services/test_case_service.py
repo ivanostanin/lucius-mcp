@@ -558,11 +558,9 @@ class TestCaseService:
             message=f"Test Case {test_case_id}: '{test_case.name}' has been archived.",
         )
 
-    async def cleanup_archived(self, page_size: int = 100) -> int:
-        """Permanently delete archived/deleted test cases from the current project."""
-        self._validate_project_id(self._project_id)
-        if not isinstance(page_size, int) or page_size <= 0:
-            raise AllureValidationError("page_size must be a positive integer")
+    async def list_archived_ids(self, test_case_ids: list[int] | None = None, page_size: int = 100) -> list[int]:
+        """List archived/deleted test case IDs, optionally restricted to requested IDs."""
+        self._validate_cleanup_request(test_case_ids, page_size)
 
         archived_ids: list[int] = []
         page = 0
@@ -585,8 +583,31 @@ class TestCaseService:
                 break
             page += 1
 
+        archived_ids = list(dict.fromkeys(archived_ids))
+        if test_case_ids is not None:
+            requested_ids = list(dict.fromkeys(test_case_ids))
+            missing_ids = [item for item in requested_ids if item not in archived_ids]
+            if missing_ids:
+                raise AllureValidationError(
+                    f"Test case IDs are not archived in project {self._project_id}: {missing_ids}"
+                )
+            return requested_ids
+        return archived_ids
+
+    def _validate_cleanup_request(self, test_case_ids: list[int] | None, page_size: int) -> None:
+        self._validate_project_id(self._project_id)
+        if not isinstance(page_size, int) or page_size <= 0:
+            raise AllureValidationError("page_size must be a positive integer")
+        if test_case_ids is not None and any(
+            not isinstance(item, int) or isinstance(item, bool) or item <= 0 for item in test_case_ids
+        ):
+            raise AllureValidationError("test_case_ids must contain positive integers")
+
+    async def cleanup_archived(self, page_size: int = 100, test_case_ids: list[int] | None = None) -> int:
+        """Permanently delete selected or all archived/deleted test cases in the current project."""
+        archived_ids = await self.list_archived_ids(test_case_ids=test_case_ids, page_size=page_size)
         deleted_count = 0
-        for test_case_id in dict.fromkeys(archived_ids):
+        for test_case_id in archived_ids:
             try:
                 await self._client.delete_test_case(test_case_id, force=True)
                 deleted_count += 1

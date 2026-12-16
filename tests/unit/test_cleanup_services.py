@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 
-from src.client.exceptions import AllureAPIError, AllureNotFoundError
+from src.client.exceptions import AllureAPIError, AllureNotFoundError, AllureValidationError
 from src.services.custom_field_service import CustomFieldService
 from src.services.shared_step_service import SharedStepService
 from src.services.test_case_service import TestCaseService
@@ -61,6 +61,17 @@ async def test_cleanup_archived_test_cases_accepts_missing_status(mock_client: M
 
 
 @pytest.mark.asyncio
+async def test_list_archived_test_cases_rejects_boolean_ids(mock_client: MagicMock) -> None:
+    service = TestCaseService(client=mock_client)
+    mock_client.list_deleted_test_cases = AsyncMock()
+
+    with pytest.raises(AllureValidationError, match="positive integers"):
+        await service.list_archived_ids(test_case_ids=[True])
+
+    mock_client.list_deleted_test_cases.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_cleanup_archived_shared_steps_hard_deletes_archived_only(mock_client: MagicMock) -> None:
     service = SharedStepService(client=mock_client)
     mock_client.list_shared_steps = AsyncMock(
@@ -81,6 +92,17 @@ async def test_cleanup_archived_shared_steps_hard_deletes_archived_only(mock_cli
 
     assert deleted_count == 1
     assert mock_client.purge_shared_step.await_args_list == [call(11), call(13)]
+
+
+@pytest.mark.asyncio
+async def test_list_archived_shared_steps_rejects_boolean_ids(mock_client: MagicMock) -> None:
+    service = SharedStepService(client=mock_client)
+    mock_client.list_shared_steps = AsyncMock()
+
+    with pytest.raises(AllureValidationError, match="positive integers"):
+        await service.list_archived_ids(shared_step_ids=[True])
+
+    mock_client.list_shared_steps.assert_not_awaited()
 
 
 @pytest.mark.asyncio

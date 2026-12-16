@@ -224,11 +224,9 @@ class SharedStepService:
             return SharedStepDeleteResult(status="not_found")
         return SharedStepDeleteResult(status="archived")
 
-    async def cleanup_archived(self, page_size: int = 100) -> int:
-        """Permanently remove archived shared steps from the project."""
-        self._validate_project_id(self._project_id)
-        if not isinstance(page_size, int) or page_size <= 0:
-            raise AllureValidationError("page_size must be a positive integer")
+    async def list_archived_ids(self, shared_step_ids: list[int] | None = None, page_size: int = 100) -> list[int]:
+        """List archived shared step IDs, optionally restricted to requested IDs."""
+        self._validate_cleanup_request(shared_step_ids, page_size)
 
         archived_ids: list[int] = []
         page = 0
@@ -255,8 +253,31 @@ class SharedStepService:
                 break
             page += 1
 
+        archived_ids = list(dict.fromkeys(archived_ids))
+        if shared_step_ids is not None:
+            requested_ids = list(dict.fromkeys(shared_step_ids))
+            missing_ids = [item for item in requested_ids if item not in archived_ids]
+            if missing_ids:
+                raise AllureValidationError(
+                    f"Shared step IDs are not archived in project {self._project_id}: {missing_ids}"
+                )
+            return requested_ids
+        return archived_ids
+
+    def _validate_cleanup_request(self, shared_step_ids: list[int] | None, page_size: int) -> None:
+        self._validate_project_id(self._project_id)
+        if not isinstance(page_size, int) or page_size <= 0:
+            raise AllureValidationError("page_size must be a positive integer")
+        if shared_step_ids is not None and any(
+            not isinstance(item, int) or isinstance(item, bool) or item <= 0 for item in shared_step_ids
+        ):
+            raise AllureValidationError("shared_step_ids must contain positive integers")
+
+    async def cleanup_archived(self, page_size: int = 100, shared_step_ids: list[int] | None = None) -> int:
+        """Permanently remove selected or all archived shared steps in the project."""
+        archived_ids = await self.list_archived_ids(shared_step_ids=shared_step_ids, page_size=page_size)
         deleted_count = 0
-        for step_id in dict.fromkeys(archived_ids):
+        for step_id in archived_ids:
             try:
                 await self._client.purge_shared_step(step_id)
                 deleted_count += 1
