@@ -94,12 +94,10 @@ async def test_create_test_case_tool_passes_integration_params(monkeypatch):
 async def test_update_test_case_tool_passes_integration_params(monkeypatch):
     """Test that update_test_case tool correctly passes integration parameters to service."""
     service = AsyncMock()
-
-    async def mock_update(*args, **kwargs):
-        return Mock(id=1, name="Test")
-
-    service.update_test_case.side_effect = mock_update
-    service.get_test_case.return_value = Mock(id=123, project_id=1, issues=[])
+    service.update_test_case_with_changes.return_value = Mock(
+        test_case=Mock(id=1, name="Test"),
+        changes=[],
+    )
 
     class DummyClient:
         async def __aenter__(self):
@@ -122,8 +120,8 @@ async def test_update_test_case_tool_passes_integration_params(monkeypatch):
         output_format="plain",
     )
 
-    service.update_test_case.assert_called_once()
-    data = service.update_test_case.call_args[0][1]
+    service.update_test_case_with_changes.assert_called_once()
+    data = service.update_test_case_with_changes.call_args[0][1]
     assert data.issues == ["PROJ-456"]
     assert data.integration_name == "Jira"
     assert data.integration_id is None

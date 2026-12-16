@@ -34,13 +34,16 @@ async def test_update_test_case_tool_issues(mock_service: Mock, mock_client: Moc
     clear_issues = True
 
     service_instance = mock_service.return_value
-    # mock get_test_case to return something for validation/diff logic
-    mock_current = Mock(id=test_case_id, name="Old", issues=[])
-    service_instance.get_test_case = AsyncMock(return_value=mock_current)
-
-    # mock update
-    mock_updated = Mock(id=test_case_id, name="Old", issues=[])
-    service_instance.update_test_case = AsyncMock(return_value=mock_updated)
+    service_instance.update_test_case_with_changes = AsyncMock(
+        return_value=Mock(
+            test_case=Mock(id=test_case_id, name="Old", issues=[]),
+            changes=[
+                "added 1 issues (PROJ-1)",
+                "removed 1 issues (PROJ-2)",
+                "cleared all issues",
+            ],
+        )
+    )
 
     result = await update_test_case(
         test_case_id=test_case_id,
@@ -57,8 +60,8 @@ async def test_update_test_case_tool_issues(mock_service: Mock, mock_client: Moc
     assert "removed 1 issues (PROJ-2)" in result
     assert "cleared all issues" in result
 
-    service_instance.update_test_case.assert_called_once()
-    call_args = service_instance.update_test_case.call_args
+    service_instance.update_test_case_with_changes.assert_called_once()
+    call_args = service_instance.update_test_case_with_changes.call_args
     # call_args[0] = (test_case_id, update_data)
     assert call_args[0][0] == test_case_id
     update_data = call_args[0][1]

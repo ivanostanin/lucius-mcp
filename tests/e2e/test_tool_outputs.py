@@ -67,6 +67,28 @@ async def test_update_tool_success_output(
     assert f"Test Case URL: {allure_client.get_base_url()}/project/{project_id}/test-cases/{created.id}" in result
 
 
+async def test_update_tool_reports_and_persists_precondition(
+    allure_client: AllureClient,
+    cleanup_tracker: CleanupTracker,
+    project_id: int,
+    run_name: str,
+) -> None:
+    """Verify sandbox update summary and persisted precondition."""
+    from src.services.test_case_service import TestCaseService
+
+    service = TestCaseService(client=allure_client)
+    created = await service.create_test_case(name=run_name)
+    cleanup_tracker.track_test_case(created.id)
+    expected_precondition = "GH-527 sandbox precondition summary check"
+
+    result = await update_test_case(test_case_id=created.id, precondition=expected_precondition, confirm=True)
+
+    assert "precondition updated" in result.structured_content["changes"]
+    assert "precondition updated" in result.structured_content["summary"]
+    persisted_case = await service.get_test_case(created.id)
+    assert persisted_case.precondition == expected_precondition
+
+
 async def test_update_tool_not_found_error(project_id: int):
     """Verify error output for non-existent ID."""
     # Use a likely non-existent ID
