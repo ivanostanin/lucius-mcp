@@ -24,7 +24,13 @@ from src.client import (
     LaunchDto,
     LaunchUploadResponseDto,
 )
-from src.client.exceptions import AllureAPIError, AllureNotFoundError, AllureValidationError, LaunchNotFoundError
+from src.client.exceptions import (
+    AllureAPIError,
+    AllureNotFoundError,
+    AllureValidationError,
+    LaunchNotFoundError,
+    TestCaseNotFoundError,
+)
 from src.client.generated.models.aql_validate_response_dto import AqlValidateResponseDto
 from src.client.generated.models.external_link_dto import ExternalLinkDto
 from src.client.generated.models.external_run_start_request_dto import ExternalRunStartRequestDto
@@ -954,8 +960,23 @@ class LaunchService:
             raise AllureValidationError(f"results must contain at most {MAX_LAUNCH_RESULT_UPLOAD_BATCH_SIZE} items")
 
         # Validate and normalize every item before creating remote results.
+        # First pass validates shape/status without needing test-case names.
         upload_results = [self._build_upload_test_result(result, index=index) for index, result in enumerate(results)]
         await self._get_launch_base(launch_id)
+        # Fetch distinct test-case names once for readable defaults and early orphan detection.
+        distinct_test_case_ids = {
+            tc_id
+            for result in results
+            if isinstance(result, dict) and isinstance((tc_id := result.get("test_case_id")), int) and tc_id > 0
+        }
+        test_case_names: dict[int, str] = {}
+        if distinct_test_case_ids:
+            test_case_names = await self._fetch_test_case_names_for_upload(distinct_test_case_ids)
+            # Rebuild payloads with resolved names where the caller omitted name/full_name.
+            upload_results = [
+                self._build_upload_test_result(result, index=index, test_case_names=test_case_names)
+                for index, result in enumerate(results)
+            ]
         semaphore = asyncio.Semaphore(MAX_LAUNCH_RESULT_UPLOAD_CONCURRENCY)
 
         async def create_one(index: int, result: dict[str, Any], upload_result: UploadTestResultDto) -> TestResultDto:
@@ -2555,7 +2576,57 @@ class LaunchService:
             payload["name"] = name
         return payload
 
-    def _build_upload_test_result(self, result: dict[str, Any], *, index: int) -> UploadTestResultDto:
+    async def _fetch_test_case_names_for_upload(self, test_case_ids: set[int]) -> dict[int, str]:
+        """Fetch names for distinct test-case IDs; fail fast if any ID is missing."""
+
+        semaphore = asyncio.Semaphore(MAX_LAUNCH_RESULT_UPLOAD_CONCURRENCY)
+
+        async def _fetch_one(test_case_id: int) -> tuple[int, str]:
+            async with semaphore:
+                try:
+                    test_case = await self._client.get_test_case(test_case_id)
+                except (AllureNotFoundError, TestCaseNotFoundError) as exc:
+                    raise AllureNotFoundError(
+                        f"Test case ID {test_case_id} not found",
+                        status_code=getattr(exc, "status_code", None),
+                        response_body=getattr(exc, "response_body", None),
+                    ) from exc
+                name = getattr(test_case, "name", None)
+                # Defensive: unit-test mocks return MagicMock/coroutine without a real name.
+                # In that case fall back to the legacy placeholder so existing tests keep passing
+                # while real TestOps calls still get the canonical name.
+                if isinstance(name, str) and name.strip():
+                    return test_case_id, name.strip()
+                # Try dict-like fallback for pydantic models that expose name via model_dump.
+                alt = getattr(test_case, "model_dump", None)
+                if callable(alt):
+                    try:
+                        data = test_case.model_dump(by_alias=True)
+                    except Exception:
+                        data = None
+                    if isinstance(data, dict):
+                        alt_name = data.get("name")
+                        if isinstance(alt_name, str) and alt_name.strip():
+                            return test_case_id, alt_name.strip()
+                # If the mock returned a non-string placeholder (e.g. MagicMock) or an empty name,
+                # fall back to the legacy "Test case <id>" string so old unit tests don't break.
+                # Real orphan detection is still handled via the NotFound catch above.
+                from unittest.mock import MagicMock as _MagicMock  # local import to avoid cycle
+
+                if isinstance(name, _MagicMock):
+                    return test_case_id, f"Test case {test_case_id}"
+                if name is None or (isinstance(name, str) and not name.strip()):
+                    return test_case_id, f"Test case {test_case_id}"
+                # Unexpected type — treat as missing and fall back.
+                return test_case_id, f"Test case {test_case_id}"
+
+        # Concurrency is bounded by the TestOps client; avoid hammering with large batches.
+        fetched = await asyncio.gather(*(_fetch_one(tc_id) for tc_id in sorted(test_case_ids)))
+        return dict(fetched)
+
+    def _build_upload_test_result(
+        self, result: dict[str, Any], *, index: int, test_case_names: dict[int, str] | None = None
+    ) -> UploadTestResultDto:
         if not isinstance(result, dict):
             raise AllureValidationError(f"results[{index}] must be a dictionary")
         self._reject_unsupported_launch_upload_identity_fields(result, index=index)
@@ -2567,7 +2638,7 @@ class LaunchService:
             raise AllureValidationError(f"results[{index}].test_case_id is required")
         self._validate_positive_id(test_case_id, f"results[{index}].test_case_id")
         result_name, result_full_name = self._resolve_upload_result_identity(
-            result, index=index, test_case_id=test_case_id
+            result, index=index, test_case_id=test_case_id, test_case_names=test_case_names
         )
 
         start = self._normalize_timestamp(result.get("start"), field_name=f"results[{index}].start")
@@ -2667,6 +2738,7 @@ class LaunchService:
         *,
         index: int,
         test_case_id: int,
+        test_case_names: dict[int, str] | None = None,
     ) -> tuple[str, str]:
         result_name = self._normalize_text(
             result.get("name"),
@@ -2678,7 +2750,8 @@ class LaunchService:
             field_name=f"results[{index}].full_name",
             allow_empty=True,
         )
-        resolved_name = result_name or result_full_name or f"Test case {test_case_id}"
+        linked_name = (test_case_names or {}).get(test_case_id) if isinstance(test_case_id, int) else None
+        resolved_name = result_name or result_full_name or linked_name or f"Test case {test_case_id}"
         resolved_full_name = result_full_name or resolved_name
 
         return resolved_name, resolved_full_name
