@@ -3221,7 +3221,8 @@ class AllureClient:
             page = await self._call_api(v2_api.find_by_project1(project_id=project_id, page=page_idx, size=100))
             if page.content:
                 all_cf_projects.extend(page.content)
-            if page.last is True or not page.content:
+            # Stop if explicitly last, empty page, or server didn't set pagination (last=None → single page)
+            if page.last is not False or not page.content:
                 break
             if page.total_pages is not None and page_idx + 1 >= page.total_pages:
                 break
@@ -3248,7 +3249,7 @@ class AllureClient:
                     )
                     if values_page.content:
                         all_values.extend([CustomFieldValueDto(id=v.id, name=v.name) for v in values_page.content])
-                    if values_page.last is True or not values_page.content:
+                    if values_page.last is not False or not values_page.content:
                         break
                     if values_page.total_pages is not None and val_page_idx + 1 >= values_page.total_pages:
                         break

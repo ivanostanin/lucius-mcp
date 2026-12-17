@@ -30,15 +30,16 @@ async def test_client_get_custom_fields_integration() -> None:
             PageCustomFieldValueWithTcCountDto,
         )
 
-        # Mock find_by_project1 to return one field
+        # Mock find_by_project1 to return one field (single page with explicit last=True)
         mock_v2.find_by_project1 = AsyncMock(
             return_value=PageCustomFieldProjectDto(
-                content=[CustomFieldProjectDto(custom_field=CustomFieldDto(id=1, name="Field1"), required=True)]
+                content=[CustomFieldProjectDto(custom_field=CustomFieldDto(id=1, name="Field1"), required=True)],
+                last=True,
             )
         )
 
         # Mock find_all22 to return no values
-        mock_val.find_all22 = AsyncMock(return_value=PageCustomFieldValueWithTcCountDto(content=[]))
+        mock_val.find_all22 = AsyncMock(return_value=PageCustomFieldValueWithTcCountDto(content=[], last=True))
 
         # Patch _ensure_valid_token to prevent any auth/refresh logic
         with patch("src.client.client.AllureClient._ensure_valid_token", new_callable=AsyncMock):
@@ -51,9 +52,9 @@ async def test_client_get_custom_fields_integration() -> None:
 
                 await client.get_custom_fields_with_values(project_id)
 
-                # Verify calls
-                mock_v2.find_by_project1.assert_called_once_with(project_id=project_id)
-                mock_val.find_all22.assert_called_once_with(project_id=project_id, custom_field_id=1)
+                # Verify calls — now with pagination params
+                mock_v2.find_by_project1.assert_called_once_with(project_id=project_id, page=0, size=100)
+                mock_val.find_all22.assert_called_once_with(project_id=project_id, custom_field_id=1, page=0, size=100)
 
 
 @pytest.mark.asyncio
