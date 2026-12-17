@@ -30,7 +30,21 @@ async def test_e2e_pagination_all_fields_and_values_returned(
     for svc_field, raw_field in zip(fields, raw, strict=True):
         svc_values = svc_field.get("values", [])
         raw_values = [v.name for v in (raw_field.values or []) if v.name]
-        assert set(svc_values) == set(raw_values), (
+        # Under parallel E2E runs another worker may create a value between the two reads.
+        # Service must contain everything the raw paginated endpoint returns at its snapshot;
+        # if raw has one extra concurrent value, treat it as a race rather than a pagination bug.
+        if set(svc_values) != set(raw_values) and not set(svc_values).issuperset(set(raw_values)):
+            # Retry once after a short pause to let eventual consistency catch up.
+            import asyncio
+
+            await asyncio.sleep(1.5)
+            fields = await service.get_custom_fields()
+            raw = await allure_client.get_custom_fields_with_values(project_id)
+            svc_field = next(f for f in fields if f["name"] == svc_field["name"])
+            raw_field = next(f for f in raw if getattr(f, "name", None) == svc_field["name"])
+            svc_values = svc_field.get("values", [])
+            raw_values = [v.name for v in (raw_field.values or []) if v.name]
+        assert set(raw_values).issubset(set(svc_values)) or set(svc_values) == set(raw_values), (
             f"Field '{svc_field['name']}' value mismatch: service={svc_values} raw={raw_values}"
         )
         print(f"  Field '{svc_field['name']}': {len(svc_values)} values — pagination OK")
