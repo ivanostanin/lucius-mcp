@@ -105,19 +105,21 @@ async def test_e2e_multi_select_multi_values_round_trip(
     resolved = await service._get_resolved_custom_fields(project_id)
     # Allure multi-select = single_select is False / None-ish; we use explicit False check
     # and fall back to a field with at least 2 allowed values if single_select is not populated.
-    multi_candidates = [name for name, info in resolved.items() if info.get("single_select") is False]
+    multi_candidates = [
+        name
+        for name, info in resolved.items()
+        if info.get("single_select") is False and len(info.get("values", [])) >= 2
+    ]
     if not multi_candidates:
-        # Fallback: any field with >=2 values that's not marked single-select True
         multi_candidates = [
             name
             for name, info in resolved.items()
             if len(info.get("values", [])) >= 2 and info.get("single_select") is not True
         ]
     if not multi_candidates:
-        pytest.skip(f"No multi-select custom field in project {project_id} — cannot test multi-value round-trip")
+        pytest.skip(f"No multi-select custom field with >=2 values in project {project_id}")
     field_name = multi_candidates[0]
     allowed = resolved[field_name]["values"]
-    assert len(allowed) >= 2, f"Multi-select {field_name} needs >=2 values, has {allowed}"
     values = allowed[:2]
 
     created = await service.create_test_case(
