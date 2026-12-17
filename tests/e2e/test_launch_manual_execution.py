@@ -356,6 +356,53 @@ async def test_manual_launch_submission_creates_complete_new_result(
     assert attachment_bytes == b"Sandbox manual result evidence"
 
 
+async def test_upload_without_name_uses_test_case_name_and_enriches_get_test_result(
+    allure_client: AllureClient,
+    cleanup_tracker: CleanupTracker,
+    test_run_id: str,
+) -> None:
+    """Verify NFR11 for GH-526: missing name falls back to test-case name and get_test_result enriches."""
+    launch_service = LaunchService(allure_client)
+    from src.services.test_result_service import TestResultService
+
+    launch, test_case = await _create_launch_with_test_case(
+        allure_client,
+        cleanup_tracker,
+        test_run_id,
+        suffix="gh-526-fallback-name",
+        steps=[{"action": "Open app", "expected": "App opens"}],
+    )
+    assert test_case.id is not None and test_case.name
+
+    # Upload without name/full_name — should take the linked case's name.
+    upload = await launch_service.add_results(
+        launch.id,
+        results=[{"test_case_id": test_case.id, "status": "passed"}],
+    )
+    assert upload.uploaded_count == 1
+    result_id = upload.result_ids[0]
+    created = await allure_client.get_test_result(result_id)
+    assert created.name == test_case.name
+    assert created.full_name == test_case.name or created.full_name == created.name
+
+    # get_test_result must enrich test_case.name (TestResultDto has no testCaseName field).
+    detail = await TestResultService(allure_client).get_test_result(result_id)
+    assert detail.test_case is not None
+    assert detail.test_case["id"] == test_case.id
+    assert detail.test_case["name"] == test_case.name
+
+    # Orphan detection: non-existent case must fail fast, before any result is posted.
+    missing_id = 9_999_999
+    try:
+        await launch_service.add_results(
+            launch.id,
+            results=[{"test_case_id": missing_id, "status": "passed"}],
+        )
+        raise AssertionError("Expected AllureNotFoundError for missing test case")
+    except AllureNotFoundError as exc:
+        assert str(missing_id) in str(exc)
+
+
 async def _create_launch_with_test_case(
     allure_client: AllureClient,
     cleanup_tracker: CleanupTracker,
