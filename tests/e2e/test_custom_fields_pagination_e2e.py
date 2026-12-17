@@ -30,42 +30,10 @@ async def test_e2e_pagination_all_fields_and_values_returned(
     for svc_field, raw_field in zip(fields, raw, strict=True):
         svc_values = svc_field.get("values", [])
         raw_values = [v.name for v in (raw_field.values or []) if v.name]
-        if set(svc_values) == set(raw_values):
-            print(f"  Field '{svc_field['name']}': {len(svc_values)} values — pagination OK")
-            continue
-        # Parallel E2E workers may create values between the two reads, so the
-        # two snapshots can differ by transient E2E-* values. Retry once; then
-        # verify the stable (non-E2E) values and that the delta is only
-        # concurrent E2E-prefixed values.
-        import asyncio
-
-        await asyncio.sleep(1.5)
-        fields_retry = await service.get_custom_fields()
-        raw_retry = await allure_client.get_custom_fields_with_values(project_id)
-        field_name = svc_field["name"]
-        svc_retry = next(f for f in fields_retry if f["name"] == field_name)
-        raw_retry_field = next(f for f in raw_retry if getattr(f, "name", None) == field_name)
-        svc_values = svc_retry.get("values", [])
-        raw_values = [v.name for v in (raw_retry_field.values or []) if v.name]
-        if set(svc_values) == set(raw_values):
-            print(f"  Field '{field_name}': {len(svc_values)} values — pagination OK (after retry)")
-            continue
-        # Stable values (non-E2E) must match; any delta must be only E2E-* transients.
-        svc_stable = {v for v in svc_values if not v.startswith("E2E-")}
-        raw_stable = {v for v in raw_values if not v.startswith("E2E-")}
-        assert svc_stable == raw_stable, (
-            f"Field '{field_name}' stable value mismatch (non-E2E): "
-            f"service={sorted(svc_stable)} raw={sorted(raw_stable)}"
+        assert set(svc_values) == set(raw_values), (
+            f"Field '{svc_field['name']}' value mismatch: service={svc_values} raw={raw_values}"
         )
-        delta = set(svc_values).symmetric_difference(set(raw_values))
-        assert all(v.startswith("E2E-") for v in delta), (
-            f"Field '{field_name}' non-transient delta: {sorted(delta)} — "
-            f"service={sorted(svc_values)} raw={sorted(raw_values)}"
-        )
-        print(
-            f"  Field '{field_name}': {len(svc_values)} vs {len(raw_values)} values — "
-            f"pagination OK (transient E2E delta: {sorted(delta)})"
-        )
+        print(f"  Field '{svc_field['name']}': {len(svc_values)} values — pagination OK")
 
 
 async def test_e2e_pagination_create_with_last_page_value(

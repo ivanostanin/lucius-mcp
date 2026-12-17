@@ -54,6 +54,20 @@ class TestExpectedResult:
         payload = _serialize_test_case_details(_details(tc), base_url="", project_id=0, depth=2)
         assert payload["expected_result"] is None
 
+    def test_serialize_expected_result_empty_string_preserved(self):
+        from src.tools.search import _serialize_test_case_details
+
+        tc = _tc(expected_result="")
+        payload = _serialize_test_case_details(_details(tc), base_url="", project_id=0, depth=2)
+        assert payload["expected_result"] == ""
+
+    def test_serialize_expected_result_alias_empty_string(self):
+        from src.tools.search import _serialize_test_case_details
+
+        tc = _tc(expectedResult="")
+        payload = _serialize_test_case_details(_details(tc), base_url="", project_id=0, depth=2)
+        assert payload["expected_result"] == ""
+
     def test_format_expected_result_shown(self):
         from src.tools.search import _format_test_case_details
 
@@ -68,6 +82,20 @@ class TestExpectedResult:
         tc = _tc(id=1, name="T")
         text = _format_test_case_details(_details(tc), base_url="", project_id=0, depth=2)
         assert "Expected result:" not in text
+
+    def test_format_expected_result_empty_string_still_shown(self):
+        from src.tools.search import _format_test_case_details
+
+        tc = _tc(expected_result="", id=1, name="T")
+        text = _format_test_case_details(_details(tc), base_url="", project_id=0, depth=2)
+        assert "**Expected result:**" in text
+
+    def test_format_expected_result_alias_empty_string(self):
+        from src.tools.search import _format_test_case_details
+
+        tc = _tc(expectedResult="", id=1, name="T")
+        text = _format_test_case_details(_details(tc), base_url="", project_id=0, depth=2)
+        assert "**Expected result:**" in text
 
     def test_format_expected_result_alias(self):
         from src.tools.search import _format_test_case_details

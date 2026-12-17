@@ -349,9 +349,11 @@ def _format_test_case_details(
         pre = tc.precondition or ""
         lines.extend(["**Preconditions:**", pre, ""])
 
-    if getattr(tc, "expected_result", None) or getattr(tc, "expectedResult", None):
-        exp = getattr(tc, "expected_result", None) or getattr(tc, "expectedResult", None) or ""
-        lines.extend(["**Expected result:**", str(exp), ""])
+    _exp = getattr(tc, "expected_result", None)
+    if _exp is None:
+        _exp = getattr(tc, "expectedResult", None)
+    if _exp is not None:
+        lines.extend(["**Expected result:**", str(_exp), ""])
 
     _append_test_layer(lines, tc)
     _append_workflow(lines, tc)
@@ -424,8 +426,10 @@ def _serialize_test_case_details(
     status_name = getattr(status_obj, "name", None) if status_obj is not None else None
     tags = [t.name for t in getattr(tc, "tags", []) or [] if getattr(t, "name", None)]
 
-    # Case-level expected result (primary for GH-512)
-    expected_result = getattr(tc, "expected_result", None) or getattr(tc, "expectedResult", None)
+    # Case-level expected result (primary for GH-512) — "" is a valid cleared value, not None.
+    expected_result = getattr(tc, "expected_result", None)
+    if expected_result is None:
+        expected_result = getattr(tc, "expectedResult", None)
 
     # Automated flag
     automated = getattr(tc, "automated", None)
