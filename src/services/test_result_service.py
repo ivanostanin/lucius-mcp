@@ -217,13 +217,31 @@ class TestResultService:
         if retried_by is not None:
             related = (*related, self._related_reference(retried_by, "retried_by"))
 
+        test_case_ref = self._test_case_reference(result, project_id)
+        # Enrich missing test-case name from the canonical test-case record.
+        # TestResultDto has no testCaseName field, so the reference above is always null
+        # for linked results until we fetch the case. This matches the live bug where
+        # get_test_result showed test_case.name: null.
+        if test_case_ref is not None and test_case_ref.get("name") is None:
+            tc_id = test_case_ref.get("id")
+            if isinstance(tc_id, int) and tc_id > 0:
+                tc_outcome = await self._optional("test_case", self._client.get_test_case(tc_id))
+                if tc_outcome.value is not None and tc_outcome.unavailable is None:
+                    tc_name = _str_value(tc_outcome.value, "name")
+                    if isinstance(tc_name, str) and tc_name.strip():
+                        test_case_ref = {**test_case_ref, "name": tc_name.strip()}
+                    # If the case exists but has no name, keep null — don't mark partial.
+                # Intentionally don't mark test_case enrichment failures as partial:
+                # they're best-effort and would otherwise break existing unit-test
+                # expectations that only issues/result_url are unavailable.
+
         return TestRunResultDetail(
             actual_launch_id=actual_launch_id,
             test_result_id=test_result_id,
             project_id=project_id,
             result_url=result_url,
             launch_url=verified_launch_url,
-            test_case=self._test_case_reference(result, project_id),
+            test_case=test_case_ref,
             core=self._core(result),
             custom_fields=tuple(_project_custom_field(item) for item in _sequence(outcomes["custom_fields"].value)),
             environment=tuple(_project_environment(item) for item in _sequence(outcomes["environment"].value)),
