@@ -155,6 +155,19 @@ From `src/tools/__init__.py:24-79`:
   5. **Mixed Error**: Call `create_test_case` with one invalid field AND one valid field with an invalid value.
      - Expectation: Error output aggregates BOTH issues.
 
+#### 4b. Custom field allow_new_values (GH-522)
+- **Scenario source**: `GH-522` (`tests/e2e/test_gh522_custom_field_empty_values_e2e.py`, `tests/unit/test_gh522_custom_field_validation.py`)
+- **Goal**: Verify unknown values are refused by default and accepted with `allow_new_values`.
+- **Steps**:
+  1. **Enumerate fields**: `get_custom_fields()`
+     - Expectation: Lists available custom fields and allowed values. Capture a constrained field name as `CF_NAME`.
+  2. **Unknown value refused**: `create_test_case(name="[Agent GH-522] refused", custom_fields={CF_NAME:"GH522_INVALID_UNIQUE"})`
+     - Expectation: Error containing field name and `"Allowed:"` values.
+  3. **Opt-in accepted**: `create_test_case(name="[Agent GH-522] opt-in", custom_fields={CF_NAME:"GH522_INVALID_UNIQUE"}, allow_new_values=true)`
+     - Expectation: Created case. Capture `id` as `TC_GH522_ID`. Cleanup via `delete_test_case`.
+  4. **Missing field suggests**: `create_test_case(name="[Agent GH-522] typo", custom_fields={"nonexistent_typo_GH522":"v"})`
+     - Expectation: Error lists available fields and `"Did you mean"` suggestion.
+
 #### 5. Shared steps lifecycle + link/unlink
 - **Goal**: Verify shared steps management and their association with test cases.
 - **Steps**:
