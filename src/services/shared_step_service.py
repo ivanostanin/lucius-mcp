@@ -300,8 +300,10 @@ class SharedStepService:
         last_step_id = None
 
         for s in steps:
-            action = str(s.get("action", ""))
-            expected = str(s.get("expected", ""))
+            action_raw = s.get("action")
+            action = action_raw if isinstance(action_raw, str) else ""
+            expected_raw = s.get("expected")
+            expected = expected_raw if isinstance(expected_raw, str) else ""
             step_attachments = cast(list[dict[str, str]], s.get("attachments", []))
 
             current_parent_id: int | None = parent_step_id
