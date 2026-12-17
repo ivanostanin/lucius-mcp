@@ -140,6 +140,9 @@ class TestCaseService:
         issues: list[str] | None = None,
         integration_id: int | None = None,
         integration_name: str | None = None,
+        precondition: str | None = None,
+        expected_result: str | None = None,
+        links: list[dict[str, str]] | None = None,
     ) -> TestCaseOverviewDto:
         """Create a new test case.
 
@@ -155,6 +158,9 @@ class TestCaseService:
             issues: Optional list of issue keys to link (e.g., 'PROJ-123').
             integration_id: Optional integration ID for issue linking (required when multiple exist).
             integration_name: Optional integration name for issue linking (mutually exclusive with integration_id).
+            precondition: Optional precondition text for the test case.
+            expected_result: Optional expected result for the test case.
+            links: Optional list of external links. Each dict has ``name``, ``url``, and optional ``type``.
 
         Returns:
             The created test case overview.
@@ -254,6 +260,12 @@ class TestCaseService:
 
         # 4. Create TestCaseCreateV2Dto with validation
         tag_dtos = self._build_tag_dtos(tags)
+        link_dtos: list[ExternalLinkDto] | None = None
+        if links is not None:
+            link_dtos = [
+                ExternalLinkDto(name=name_, url=url_, type=link_type_)
+                for name_, url_, link_type_ in normalize_links(links)
+            ]
         try:
             data = TestCaseCreateV2Dto(
                 project_id=self._project_id,
@@ -262,6 +274,9 @@ class TestCaseService:
                 tags=tag_dtos,
                 custom_fields=resolved_custom_fields,
                 test_layer_id=resolved_test_layer_id,
+                precondition=precondition,
+                expected_result=expected_result,
+                links=link_dtos,
             )
         except PydanticValidationError as e:
             hint = generate_schema_hint(TestCaseCreateV2Dto)

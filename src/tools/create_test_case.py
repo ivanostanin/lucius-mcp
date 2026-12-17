@@ -87,6 +87,18 @@ async def create_test_case(
             )
         ),
     ] = None,
+    precondition: Annotated[
+        str | None,
+        Field(description="Optional precondition text for the test case."),
+    ] = None,
+    expected_result: Annotated[
+        str | None,
+        Field(description="Optional expected result for the test case."),
+    ] = None,
+    links: Annotated[
+        list[dict[str, str]] | None,
+        Field(description="Optional list of external links. Each dict has 'name', 'url', and optional 'type'."),
+    ] = None,
     project_id: Annotated[int | None, Field(description="Optional override for the default Project ID.")] = None,
     output_format: Annotated[OutputFormat | None, Field(description="Output format: 'json' (default) or 'plain'.")] = (
         DEFAULT_OUTPUT_FORMAT
@@ -112,6 +124,9 @@ async def create_test_case(
         issues: Optional list of issue keys to link (e.g., ['PROJ-123']).
         integration_id: Optional integration ID for issue linking (required when multiple integrations exist).
         integration_name: Optional integration name for issue linking (mutually exclusive with integration_id).
+        precondition: Optional precondition text for the test case.
+        expected_result: Optional expected result for the test case.
+        links: Optional list of external links. Each dict has ``name``, ``url``, and optional ``type``.
         project_id: Optional override for the default Project ID.
         output_format: Output format: 'json' (default) or 'plain'.
 
@@ -137,6 +152,9 @@ async def create_test_case(
             issues=issues,
             integration_id=integration_id,
             integration_name=integration_name,
+            precondition=precondition,
+            expected_result=expected_result,
+            links=links,
         )
         if result.id is None:
             raise ValueError("Created test case is missing an ID")

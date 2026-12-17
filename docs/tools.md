@@ -17,7 +17,7 @@ continue to return the human-readable text.
 
 | Tool                          | Description                                                 | Key Parameters                  |
 |:------------------------------|:------------------------------------------------------------|:--------------------------------|
-| `create_test_case`            | Create a new test case with steps, tags, and custom fields. | `name`, `steps`, `tags`         |
+| `create_test_case`            | Create a new test case with steps, tags, custom fields, precondition, expected result, and links. | `name`, `steps`, `tags`, `precondition`, `expected_result`, `links` |
 | `update_test_case`            | Idempotently update an existing test case.                  | `test_case_id`, `name`, `steps` |
 | `delete_test_case`            | Soft-delete (archive) a test case.                          | `test_case_id`, `confirm`       |
 | `delete_archived_test_cases`  | Preview or permanently delete selected archived/deleted test cases. | `test_case_ids`, `confirm`      |
