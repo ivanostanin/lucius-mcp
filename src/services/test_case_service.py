@@ -472,11 +472,15 @@ class TestCaseService:
     def _remove_scenario_ids(value: object) -> object:
         """Strip server-generated IDs so recreated equivalent steps compare equal."""
         if isinstance(value, dict):
-            return {
-                key: TestCaseService._remove_scenario_ids(item)
-                for key, item in value.items()
-                if key not in {"id", "step_id", "stepId"}
-            }
+            normalized: dict[str, object] = {}
+            for key, item in value.items():
+                if key in {"id", "step_id", "stepId"}:
+                    continue
+                norm_item = TestCaseService._remove_scenario_ids(item)
+                if key == "steps" and norm_item == []:
+                    continue
+                normalized[key] = norm_item
+            return normalized
         if isinstance(value, list):
             return [TestCaseService._remove_scenario_ids(item) for item in value]
         return value
@@ -1238,7 +1242,7 @@ class TestCaseService:
                         type="BodyStepDto",
                         body=action,
                         expected_result=expected or None,
-                        steps=children,
+                        steps=children or None,
                     )
                 )
             )
