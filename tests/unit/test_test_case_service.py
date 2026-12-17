@@ -636,9 +636,9 @@ class TestUpdateTestCase:
 
         await service.update_test_case(test_case_id, data)
 
-        # get_test_case_scenario is called twice: once in _get_existing_steps_to_preserve
-        # and once in _recreate_scenario for rollback backup
-        assert mock_client.get_test_case_scenario.call_count == 2
+        # get_test_case_scenario: 1 in _get_existing_steps_to_preserve,
+        # 1 snapshot in _recreate_scenario, + 2 for _verify_scenario (read + re-read after fallback)
+        assert mock_client.get_test_case_scenario.call_count == 4
 
         # Verify scenario was cleared in update_test_case (called in _recreate_scenario)
         assert mock_client.update_test_case.call_count >= 1
