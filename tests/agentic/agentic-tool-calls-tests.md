@@ -317,6 +317,19 @@ From `src/tools/__init__.py:24-79`:
   9. **Negative Test**: `create_test_case(name="Invalid Issue", issues=["INVALID_FORMAT"])`
      - Expectation: Error message containing `"Invalid issue key format"`.
 
+#### 10b. Issue Links — No Half-Applied Update (GH-520)
+- **Scenario source**: `GH-520` (`tests/e2e/test_gh520_half_applied_update_e2e.py`, `tests/unit/test_gh520_half_applied_update.py`)
+- **Goal**: Verify `update_test_case` never half-applies issue link writes when later validation fails.
+- **Steps**:
+  1. **Create baseline**: `create_test_case(name="[Agent GH-520] no half-apply")`
+     - Expectation: Created case with no issues.
+     - Action: Capture `id` as `TC_GH520_ID`.
+  2. **Invalid CF + add issue**: `update_test_case(test_case_id=TC_GH520_ID, issues=["PROJ-1"], custom_fields={"Bogus Field XYZ":"x"}, confirm=true)`
+     - Expectation: Error containing `"Fields not found: Bogus Field XYZ"`.
+  3. **Verify no half-apply**: `get_test_case_details(test_case_id=TC_GH520_ID)`
+     - Expectation: `issues` list is still empty — PROJ-1 was NOT linked.
+  4. **Cleanup**: `delete_test_case(test_case_id=TC_GH520_ID, confirm=true)`
+
 #### 11. Test Plan Management
 - **Scenario source**: `specs/implementation-artifacts/7-1-test-plan-management.md`
 - **Goal**: Verify Test Plan lifecycle (creation, update, content management, listing).

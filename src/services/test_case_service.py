@@ -534,54 +534,9 @@ class TestCaseService:
 
         resolved_project_id = current_case.project_id or self._project_id if current_case else self._project_id
 
-        if data.clear_issues:
-            # Use current_case fetched at step 1 instead of re-fetching
-            if current_case and current_case.issues:
-                existing_keys = [i.name for i in current_case.issues if i.name]
-                if existing_keys:
-                    await self.remove_issues_from_test_case(test_case_id, existing_keys, project_id=resolved_project_id)
-
-        if data.remove_issues:
-            await self.remove_issues_from_test_case(test_case_id, data.remove_issues, project_id=resolved_project_id)
-
-        if data.issues:
-            await self.add_issues_to_test_case(
-                test_case_id,
-                data.issues,
-                integration_id=data.integration_id,
-                integration_name=data.integration_name,
-                project_id=resolved_project_id,
-            )
-
-        # 4. Handle Metadata Patches
-        patch_kwargs, has_changes = await self._prepare_field_updates(current_case, data)
-
-        if data.test_layer_id is not None or data.test_layer_name is not None:
-            current_test_layer_id = current_case.test_layer.id if current_case.test_layer else None
-            resolved_layer_id = None
-            skip_validation = False
-
-            if data.test_layer_id is not None and data.test_layer_name is None:
-                if data.test_layer_id == current_test_layer_id:
-                    skip_validation = True
-                    resolved_layer_id = data.test_layer_id
-
-            if not skip_validation:
-                # Resolve the ID using the validation helper
-                # Note: _validate_test_layer handles mutual exclusivity check
-                resolved_layer_id = await self._validate_test_layer(
-                    test_layer_id=data.test_layer_id,
-                    test_layer_name=data.test_layer_name,
-                )
-
-            current_test_layer_id = current_case.test_layer.id if current_case.test_layer else None
-
-            # Only update if the resolved ID is different (and not None)
-            if resolved_layer_id is not None and resolved_layer_id != current_test_layer_id:
-                # Add to patch_kwargs which is now initialized
-                patch_kwargs["test_layer_id"] = resolved_layer_id
-                has_changes = True
-
+        # 3. Resolve & validate every mutating input BEFORE any write (GH-520).
+        pending_cf_patch: list[CustomFieldValueWithCfDto] | None = None
+        pending_cf_has_change = False
         # 5. Handle Custom Fields in mixed update (replacement)
         if data.custom_fields is not None:
             # For mixed updates via patch13, we need to provide the FULL list of custom fields
@@ -634,17 +589,91 @@ class TestCaseService:
             current_normalized = self._normalize_custom_field_values_map(current_cf_values, drop_empty=True)
             desired_normalized = self._normalize_custom_field_values_map(data.custom_fields, drop_empty=True)
             if current_normalized != desired_normalized:
-                patch_kwargs["customFields"] = final_cfs
+                pending_cf_patch = final_cfs
+                pending_cf_has_change = True
+            else:
+                pending_cf_patch = None
+                pending_cf_has_change = False
+
+        # 3b. Issue validation
+        pending_issue_dtos: list[IssueDto] | None = None
+        if data.issues:
+            pending_issue_dtos = await self._build_issue_dtos(
+                data.issues,
+                integration_id=data.integration_id,
+                integration_name=data.integration_name,
+                project_id=resolved_project_id,
+            )
+
+        # 4. Handle Metadata Patches
+        patch_kwargs, has_changes = await self._prepare_field_updates(current_case, data)
+
+        if data.test_layer_id is not None or data.test_layer_name is not None:
+            current_test_layer_id = current_case.test_layer.id if current_case.test_layer else None
+            resolved_layer_id = None
+            skip_validation = False
+
+            if data.test_layer_id is not None and data.test_layer_name is None:
+                if data.test_layer_id == current_test_layer_id:
+                    skip_validation = True
+                    resolved_layer_id = data.test_layer_id
+
+            if not skip_validation:
+                # Resolve the ID using the validation helper
+                # Note: _validate_test_layer handles mutual exclusivity check
+                resolved_layer_id = await self._validate_test_layer(
+                    test_layer_id=data.test_layer_id,
+                    test_layer_name=data.test_layer_name,
+                )
+
+            current_test_layer_id = current_case.test_layer.id if current_case.test_layer else None
+
+            # Only update if the resolved ID is different (and not None)
+            if resolved_layer_id is not None and resolved_layer_id != current_test_layer_id:
+                # Add to patch_kwargs which is now initialized
+                patch_kwargs["test_layer_id"] = resolved_layer_id
                 has_changes = True
+
+        if pending_cf_has_change:
+            patch_kwargs["customFields"] = pending_cf_patch
+            has_changes = True
 
         # 6. Handle Scenario
         scenario_dto_v2 = await self._prepare_scenario_update(test_case_id, data)
         if scenario_dto_v2:
             has_changes = True
 
-        if not has_changes:
-            return current_case
+        if data.clear_issues:
+            # Use current_case fetched at step 1 instead of re-fetching
+            if current_case and current_case.issues:
+                existing_keys = [i.name for i in current_case.issues if i.name]
+                if existing_keys:
+                    await self.remove_issues_from_test_case(test_case_id, existing_keys, project_id=resolved_project_id)
 
+        if data.remove_issues:
+            await self.remove_issues_from_test_case(test_case_id, data.remove_issues, project_id=resolved_project_id)
+
+        if data.issues and pending_issue_dtos is not None:
+            existing_issue_pairs = {(i.name.upper(), i.integration_id) for i in (current_case.issues or []) if i.name}
+            filtered = [
+                d
+                for d in pending_issue_dtos
+                if d.name is not None and (d.name.upper(), d.integration_id) not in existing_issue_pairs
+            ]
+            if filtered:
+                from src.client.generated.api.test_case_bulk_controller_api import TestCaseBulkControllerApi
+
+                bulk_api = TestCaseBulkControllerApi(self._client.api_client)
+                selection = TestCaseTreeSelectionDto(project_id=resolved_project_id, leafs_include=[test_case_id])
+                await bulk_api.issue_add1(TestCaseBulkIssueDto(issues=filtered, selection=selection))
+
+        issue_writes_done = bool(data.clear_issues or data.remove_issues or data.issues)
+        if not has_changes:
+            if issue_writes_done:
+                refreshed = await self.get_test_case(test_case_id)
+                return refreshed if refreshed is not None else current_case
+            return current_case
+        # 5. Apply patch
         # 7. Apply Update
         try:
             patch_data = TestCasePatchV2Dto(**patch_kwargs)
