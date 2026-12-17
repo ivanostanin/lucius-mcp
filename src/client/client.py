@@ -3190,7 +3190,7 @@ class AllureClient:
             )
         )
 
-    async def get_custom_fields_with_values(self, project_id: int) -> list[CustomFieldProjectWithValuesDto]:
+    async def get_custom_fields_with_values(self, project_id: int) -> list[CustomFieldProjectWithValuesDto]:  # noqa: C901
         """Fetch all custom fields and their allowed values for a project.
 
         This method uses CustomFieldProjectControllerV2Api to find all custom fields
@@ -3214,27 +3214,50 @@ class AllureClient:
         v2_api = await self._get_api("_custom_field_project_v2_api")
         val_api = await self._get_api("_custom_field_value_project_api")
 
-        # 1. Get all custom fields for project
-        page = await self._call_api(v2_api.find_by_project1(project_id=project_id))
+        # 1. Get all custom fields for project — paginate through all pages (GH-521)
+        all_cf_projects: list[CustomFieldProjectDto] = []
+        page_idx = 0
+        while True:
+            page = await self._call_api(v2_api.find_by_project1(project_id=project_id, page=page_idx, size=100))
+            if page.content:
+                all_cf_projects.extend(page.content)
+            if page.last is True or not page.content:
+                break
+            if page.total_pages is not None and page_idx + 1 >= page.total_pages:
+                break
+            page_idx += 1
 
         results: list[CustomFieldProjectWithValuesDto] = []
 
-        for cf_proj in page.content or []:
+        for cf_proj in all_cf_projects:
             if not cf_proj.custom_field or cf_proj.custom_field.id is None:
                 continue
 
-            # 2. Get values for each field
+            # 2. Get values for each field — paginate through all pages (GH-521)
             try:
-                values_page = await self._call_api(
-                    val_api.find_all22(project_id=project_id, custom_field_id=cf_proj.custom_field.id)
-                )
-
-                allowed_values = [CustomFieldValueDto(id=v.id, name=v.name) for v in values_page.content or []]
+                all_values: list[CustomFieldValueDto] = []
+                val_page_idx = 0
+                while True:
+                    values_page = await self._call_api(
+                        val_api.find_all22(
+                            project_id=project_id,
+                            custom_field_id=cf_proj.custom_field.id,
+                            page=val_page_idx,
+                            size=100,
+                        )
+                    )
+                    if values_page.content:
+                        all_values.extend([CustomFieldValueDto(id=v.id, name=v.name) for v in values_page.content])
+                    if values_page.last is True or not values_page.content:
+                        break
+                    if values_page.total_pages is not None and val_page_idx + 1 >= values_page.total_pages:
+                        break
+                    val_page_idx += 1
 
                 results.append(
                     CustomFieldProjectWithValuesDto(
-                        custom_field=cf_proj,  # Wait, CustomFieldProjectWithValuesDto expect CustomFieldProjectDto
-                        values=allowed_values,
+                        custom_field=cf_proj,
+                        values=all_values,
                     )
                 )
             except AllureAPIError as e:
