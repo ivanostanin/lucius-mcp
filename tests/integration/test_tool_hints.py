@@ -164,6 +164,9 @@ async def test_create_test_case_tool_forwards_test_layers(monkeypatch):
         issues=None,
         integration_id=None,
         integration_name=None,
+        precondition=None,
+        expected_result=None,
+        links=None,
     )
 
 
