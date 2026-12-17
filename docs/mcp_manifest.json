@@ -110,6 +110,11 @@
             "default": null,
             "description": "Dictionary of custom field names and their values (string or list of strings).Example: {'Layer': 'UI', 'Components': ['Auth', 'DB']}"
           },
+          "allow_new_values": {
+            "default": false,
+            "description": "If True, allow custom field values not in the field's allowed list. By default unknown values are refused. Use this to create new values on-the-fly or use create_custom_field_value first.",
+            "type": "boolean"
+          },
           "test_layer_id": {
             "anyOf": [
               {
@@ -841,6 +846,18 @@
             ],
             "default": null,
             "description": "Dictionary of custom fields to update (Name -> Value or list of values)"
+          },
+          "allow_new_values": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "If True, allow custom field values not in the field's allowed list. By default unknown values are refused. Use this to create new values on-the-fly."
           },
           "automated": {
             "anyOf": [

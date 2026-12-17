@@ -1,3 +1,4 @@
+import difflib
 import logging
 import re
 from collections.abc import Callable
@@ -76,6 +77,7 @@ class TestCaseUpdate:
     tags: list[str] | None = None
     attachments: list[dict[str, str]] | None = None
     custom_fields: dict[str, str | list[str]] | None = None
+    allow_new_values: bool | None = None
     automated: bool | None = None
     expected_result: str | None = None
     status_id: int | None = None
@@ -132,6 +134,7 @@ class TestCaseService:
         tags: list[str] | None = None,
         attachments: list[dict[str, str]] | None = None,
         custom_fields: dict[str, str | list[str]] | None = None,
+        allow_new_values: bool = False,
         test_layer_id: int | None = None,
         test_layer_name: str | None = None,
         issues: list[str] | None = None,
@@ -191,17 +194,27 @@ class TestCaseService:
                 allowed_values = cf_info["values"]
                 values_map = cf_info["values_map"]
 
+                input_values = [value] if isinstance(value, str) else value
+
                 if allowed_values:
                     invalid_for_field = False
-                    input_values = [value] if isinstance(value, str) else value
                     for item in input_values:
                         if item not in allowed_values:
-                            invalid_values.append(f"'{key}': '{item}' (Allowed: {', '.join(allowed_values)})")
-                            invalid_for_field = True
+                            if not allow_new_values:
+                                invalid_values.append(f"'{key}': '{item}' (Allowed: {', '.join(allowed_values)})")
+                                invalid_for_field = True
                     if invalid_for_field:
                         continue
                 else:
-                    input_values = [value] if isinstance(value, str) else value
+                    # Field has no predefined values — refuse unknown values by default
+                    if not allow_new_values:
+                        for item in input_values:
+                            invalid_values.append(
+                                f"'{key}': '{item}' (Field has no predefined values; "
+                                f"use allow_new_values=True to create new values or "
+                                f"create via create_custom_field_value first)"
+                            )
+                        continue
 
                 for item in input_values:
                     val_id = values_map.get(item)
@@ -212,10 +225,17 @@ class TestCaseService:
             error_messages = []
 
             if missing_fields:
+                available = sorted(project_cfs.keys())
                 missing_list_str = "\n".join([f"- {name}" for name in missing_fields])
-                error_messages.append(
-                    f"The following custom fields were not found in project {self._project_id}:\n{missing_list_str}"
-                )
+                msg = f"The following custom fields were not found in project {self._project_id}:\n{missing_list_str}"
+                if available:
+                    msg += f"\n\nAvailable custom fields in project {self._project_id}:\n" + "\n".join(
+                        [f"- {n}" for n in available]
+                    )
+                suggestions = self._suggest_field_names(missing_fields, available)
+                if suggestions:
+                    msg += "\n\n" + "\n".join(suggestions)
+                error_messages.append(msg)
 
             if invalid_values:
                 invalid_list_str = "\n".join([f"- {item}" for item in invalid_values])
@@ -226,7 +246,9 @@ class TestCaseService:
                     "\n\nUsage Hint:\n"
                     "1. Exclude all missing custom fields from your request.\n"
                     "2. Correct any invalid values to match the allowed options.\n"
-                    "3. Only include fields that explicitly exist in the project configuration."
+                    "3. Only include fields that explicitly exist in the project configuration.\n"
+                    "4. To create new values for a field, pass "
+                    "allow_new_values=True or use create_custom_field_value first."
                 )
                 raise AllureValidationError(full_error_msg)
 
@@ -339,18 +361,24 @@ class TestCaseService:
         return result
 
     async def update_test_case_custom_fields(
-        self, test_case_id: int, custom_fields: dict[str, str | list[str]]
+        self,
+        test_case_id: int,
+        custom_fields: dict[str, str | list[str]],
+        allow_new_values: bool = False,
     ) -> list[CustomFieldValueWithCfDto]:
         """Update only custom fields via dedicated endpoint.
 
         Args:
             test_case_id: ID of the test case.
             custom_fields: Mapping of Names -> Value(s).
+            allow_new_values: If True, allow values not in the field's allowed list.
 
         Returns:
             List of updated CF DTOs.
         """
-        resolved_dtos = await self._build_custom_field_dtos(self._project_id, custom_fields)
+        resolved_dtos = await self._build_custom_field_dtos(
+            self._project_id, custom_fields, allow_new_values=allow_new_values
+        )
         await self._client.update_test_case_custom_fields(test_case_id, resolved_dtos)
         return resolved_dtos
 
@@ -528,7 +556,9 @@ class TestCaseService:
             desired_normalized = self._normalize_custom_field_values_map(data.custom_fields, drop_empty=False)
             if current_normalized == desired_normalized:
                 return current_case
-            await self.update_test_case_custom_fields(test_case_id, data.custom_fields)
+            await self.update_test_case_custom_fields(
+                test_case_id, data.custom_fields, allow_new_values=bool(data.allow_new_values)
+            )
             updated_case = await self.get_test_case(test_case_id)
             return updated_case if updated_case is not None else current_case
 
@@ -560,7 +590,9 @@ class TestCaseService:
                     ]
 
             # Resolve New Field DTOs
-            new_cf_dtos = await self._build_custom_field_dtos_legacy(project_id, data.custom_fields)
+            new_cf_dtos = await self._build_custom_field_dtos_legacy(
+                project_id, data.custom_fields, allow_new_values=bool(data.allow_new_values)
+            )
 
             # Merge into map
             for cf_dto in new_cf_dtos:
@@ -1436,6 +1468,33 @@ class TestCaseService:
             if not key.strip():
                 raise AllureValidationError("Custom field key cannot be empty")
 
+    @staticmethod
+    def _suggest_field_names(missing: list[str], available: list[str]) -> list[str]:
+        """Suggest close matches for missing custom field names."""
+        if not available:
+            return []
+        suggestions: list[str] = []
+        lower_map = {a.lower(): a for a in available}
+        norm_map = {re.sub(r"\s+", "", a.lower()): a for a in available}
+        for m in missing:
+            lower = m.lower()
+            norm = re.sub(r"\s+", "", lower)
+            if lower in lower_map and lower_map[lower] != m:
+                suggestions.append(f"Did you mean '{lower_map[lower]}' instead of '{m}'?")
+                continue
+            if norm in norm_map and norm_map[norm] != m:
+                suggestions.append(f"Did you mean '{norm_map[norm]}' instead of '{m}'?")
+                continue
+            close = difflib.get_close_matches(m, available, n=1, cutoff=0.6)
+            if close:
+                suggestions.append(f"Did you mean '{close[0]}' instead of '{m}'?")
+            else:
+                close_lower = difflib.get_close_matches(lower, [a.lower() for a in available], n=1, cutoff=0.6)
+                if close_lower:
+                    original = lower_map.get(close_lower[0], close_lower[0])
+                    suggestions.append(f"Did you mean '{original}' instead of '{m}'?")
+        return suggestions
+
     def _validate_test_layer_id(self, test_layer_id: int | None) -> None:
         """Validate test layer ID format."""
         if test_layer_id is None:
@@ -1641,7 +1700,10 @@ class TestCaseService:
         return normalized
 
     async def _build_custom_field_dtos(  # noqa: C901
-        self, project_id: int, custom_fields: dict[str, str | list[str]]
+        self,
+        project_id: int,
+        custom_fields: dict[str, str | list[str]],
+        allow_new_values: bool = False,
     ) -> list[CustomFieldValueWithCfDto]:
         """Build DTOs for dedicated custom field endpoint with aggregated validation."""
         resolved_dtos: list[CustomFieldValueWithCfDto] = []
@@ -1687,10 +1749,10 @@ class TestCaseService:
                 invalid_for_field = False
                 for v in input_values:
                     if v not in allowed_values:
-                        invalid_values.append(f"'{key}': '{v}' (Allowed: {', '.join(allowed_values)})")
-                        invalid_for_field = True
-                        continue
-
+                        if not allow_new_values:
+                            invalid_values.append(f"'{key}': '{v}' (Allowed: {', '.join(allowed_values)})")
+                            invalid_for_field = True
+                            continue
                     vid = values_map.get(v)
                     if vid:
                         final_values.append(CustomFieldValueDto(id=vid))
@@ -1699,6 +1761,15 @@ class TestCaseService:
                 if invalid_for_field:
                     continue
             else:
+                # Field has no predefined values — refuse by default
+                if not allow_new_values:
+                    for v in input_values:
+                        invalid_values.append(
+                            f"'{key}': '{v}' (Field has no predefined values; "
+                            f"use allow_new_values=True to create new values or "
+                            f"create via create_custom_field_value first)"
+                        )
+                    continue
                 for v in input_values:
                     vid = values_map.get(v)
                     if vid:
@@ -1716,7 +1787,14 @@ class TestCaseService:
         # Build aggregated error message
         errors: list[str] = []
         if missing_fields:
-            errors.append(f"Fields not found: {', '.join(missing_fields)}")
+            available = sorted(project_cfs.keys())
+            msg = f"Fields not found: {', '.join(missing_fields)}"
+            if available:
+                msg += f"\nAvailable fields: {', '.join(available)}"
+            suggestions = self._suggest_field_names(missing_fields, available)
+            if suggestions:
+                msg += "\n" + "\n".join(suggestions)
+            errors.append(msg)
         if invalid_values:
             errors.append(f"Invalid values: {'; '.join(invalid_values)}")
         if required_missing:
@@ -1739,17 +1817,21 @@ class TestCaseService:
 
         if errors:
             raise AllureValidationError(
-                "\n".join(errors) + "\n\nUsage Hint: Use get_custom_fields to see available fields and values."
+                "\n".join(errors) + "\n\nUsage Hint: Use get_custom_fields to see available fields and values. "
+                "To create new values, pass allow_new_values=True or use create_custom_field_value first."
             )
 
         return resolved_dtos
 
     async def _build_custom_field_dtos_legacy(
-        self, project_id: int, custom_fields: dict[str, str | list[str]]
+        self,
+        project_id: int,
+        custom_fields: dict[str, str | list[str]],
+        allow_new_values: bool = False,
     ) -> list[CustomFieldValueWithCfDto]:
         """Build flat DTOs for mixed update patch endpoint."""
         dtos: list[CustomFieldValueWithCfDto] = []
-        structured = await self._build_custom_field_dtos(project_id, custom_fields)
+        structured = await self._build_custom_field_dtos(project_id, custom_fields, allow_new_values=allow_new_values)
 
         project_cfs = await self._get_resolved_custom_fields(project_id)
 

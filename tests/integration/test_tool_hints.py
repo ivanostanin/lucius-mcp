@@ -158,6 +158,7 @@ async def test_create_test_case_tool_forwards_test_layers(monkeypatch):
         tags=None,
         attachments=None,
         custom_fields=None,
+        allow_new_values=False,
         test_layer_id=10,
         test_layer_name="Layer10",
         issues=None,

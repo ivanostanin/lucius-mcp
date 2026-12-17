@@ -12,6 +12,7 @@ from src.client.generated.models import (
     CustomFieldDto,
     CustomFieldProjectDto,
     CustomFieldProjectWithValuesDto,
+    CustomFieldValueDto,
     ScenarioStepCreatedResponseDto,
     SharedStepScenarioDtoStepsInner,
     TestCaseDto,
@@ -184,10 +185,12 @@ async def test_create_test_case_with_custom_fields(service: TestCaseService, moc
     # Mock custom field resolution directly on the client
     mock_client.get_custom_fields_with_values.return_value = [
         CustomFieldProjectWithValuesDto(
-            custom_field=CustomFieldProjectDto(custom_field=CustomFieldDto(id=10, name="Layer"))
+            custom_field=CustomFieldProjectDto(custom_field=CustomFieldDto(id=10, name="Layer")),
+            values=[CustomFieldValueDto(id=1, name="UI"), CustomFieldValueDto(id=2, name="API")],
         ),
         CustomFieldProjectWithValuesDto(
-            custom_field=CustomFieldProjectDto(custom_field=CustomFieldDto(id=20, name="Priority"))
+            custom_field=CustomFieldProjectDto(custom_field=CustomFieldDto(id=20, name="Priority")),
+            values=[CustomFieldValueDto(id=3, name="High"), CustomFieldValueDto(id=4, name="Low")],
         ),
     ]
 

@@ -242,9 +242,8 @@ async def test_client_custom_field_value_conflict_and_fetch_fallback(entered_cli
     entered_client._custom_field_project_v2_api = RecordingApi(SimpleNamespace(content=[cf_project]))  # type: ignore[assignment]
     entered_client._custom_field_value_project_api = RecordingApi(AllureAPIError("temporary", status_code=500))  # type: ignore[assignment]
 
-    fields = await entered_client.get_custom_fields_with_values(7)
-    assert len(fields) == 1
-    assert fields[0].values == []
+    with pytest.raises(AllureAPIError, match="Failed to fetch allowed values"):
+        await entered_client.get_custom_fields_with_values(7)
 
 
 @pytest.mark.asyncio
