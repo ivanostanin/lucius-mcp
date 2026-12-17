@@ -888,6 +888,36 @@ class CustomFieldEntry(BaseModel):
     value: str = Field(description="Rendered custom field value.")
 
 
+class TestLayerRef(BaseModel):
+    """Test-layer identity attached to a test case."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: int | None = Field(default=None, description="Test layer identifier.")
+    name: str | None = Field(default=None, description="Test layer name.")
+
+
+class WorkflowRef(BaseModel):
+    """Workflow identity attached to a test case."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: int | None = Field(default=None, description="Workflow identifier.")
+    name: str | None = Field(default=None, description="Workflow name.")
+
+
+class LinkedIssueRef(BaseModel):
+    """A linked issue key on a test case (from overview)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: int | None = Field(default=None, description="Issue identifier when available.")
+    key: str | None = Field(default=None, description="Issue key, e.g. PROJ-123.")
+    name: str | None = Field(default=None, description="Issue display name when available.")
+    url: str | None = Field(default=None, description="Issue URL when available.")
+    type: str | None = Field(default=None, description="Issue type when available.")
+
+
 class TestCaseDetailsOutput(BaseModel):
     """Structured details for one test case."""
 
@@ -898,6 +928,12 @@ class TestCaseDetailsOutput(BaseModel):
     status: str | None = Field(default=None)
     description: str | None = Field(default=None)
     precondition: str | None = Field(default=None)
+    expected_result: str | None = Field(default=None, description="Case-level expected result.")
+    automated: bool | None = Field(default=None, description="Whether the test case is automated.")
+    test_layer: TestLayerRef | None = Field(default=None, description="Test layer of the test case.")
+    workflow: WorkflowRef | None = Field(default=None, description="Workflow of the test case.")
+    links: list[Link] | None = Field(default=None, description="External links attached to the test case.")
+    issues: list[LinkedIssueRef] | None = Field(default=None, description="Issues linked to the test case.")
     tags: list[str] | None = Field(default=None)
     custom_fields: list[CustomFieldEntry] | None = Field(default=None)
     attachments: list[TestCaseAttachmentOutput] | None = Field(default=None)
@@ -1037,7 +1073,7 @@ class ToolOutputModel(BaseModel):
     url: str | None = Field(default=None)
     values: list[str] | None = Field(default=None)
     would_delete_count: int | None = Field(default=None, ge=0)
-    issues: list[str] | None = Field(default=None)
+    issues: list[LinkedIssueRef] | list[str] | None = Field(default=None)
     required: bool | None = Field(default=None)
     test_cases_count: int | None = Field(default=None, ge=0)
     steps_count: int | None = Field(default=None, ge=0)
@@ -1049,6 +1085,11 @@ class ToolOutputModel(BaseModel):
     )
     result_id: int | None = Field(default=None)
     tested_by: str | None = Field(default=None)
+    expected_result: str | None = Field(default=None)
+    automated: bool | None = Field(default=None)
+    test_layer: TestLayerRef | None = Field(default=None)
+    workflow: WorkflowRef | None = Field(default=None)
+    links: list[Link] | None = Field(default=None)
 
 
 def _model_name(tool_name: str) -> str:
