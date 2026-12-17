@@ -1,4 +1,16 @@
-"""NFR11 E2E: GH-522 custom field validation with live TestOps."""
+"""NFR11 E2E: GH-522 custom field validation with live TestOps.
+
+Allure TestOps has only single-select and multi-select custom fields — every
+field in a real project has a non-empty allowed-values list. There is no
+free-text/empty-values field type, so the "field has no predefined values"
+branch is unit-test only and is not covered here.
+
+This file tests the behavior that is observable on a live instance:
+* valid values round-trip (create → read-back)
+* unknown values rejected (with field name + allowed list)
+* opt-in ``allow_new_values=True`` persists the new value (read-back)
+* missing field name suggests close matches and lists available fields
+"""
 
 import pytest
 
@@ -7,42 +19,127 @@ from src.services.test_case_service import TestCaseService
 from tests.e2e.helpers.cleanup import CleanupTracker
 
 
+async def test_e2e_valid_value_round_trips(
+    project_id: int,
+    allure_client,
+    cleanup_tracker: CleanupTracker,
+) -> None:
+    """Valid select values persist and are readable via get_test_case_custom_fields_values."""
+    service = TestCaseService(client=allure_client)
+    fields = await service.get_custom_fields()
+    with_values = [f for f in fields if f.get("values")]
+    if not with_values:
+        pytest.skip(f"No constrained custom fields in project {project_id} — cannot test GH-522 round-trip")
+    target = with_values[0]
+    field_name = target["name"]
+    allowed = target["values"]
+    assert allowed, f"Field {field_name} has empty allowed values — need constrained field"
+    valid_value = allowed[0]
+
+    created = await service.create_test_case(
+        name=f"GH522 E2E round-trip {field_name}",
+        custom_fields={field_name: valid_value},
+    )
+    assert created.id is not None
+    cleanup_tracker.track_test_case(created.id)
+
+    stored = await service.get_test_case_custom_fields_values(created.id)
+    assert field_name in stored, f"Expected CF {field_name!r} in {stored}"
+    got = stored[field_name]
+    got_list = got if isinstance(got, list) else [got]
+    assert valid_value in got_list, f"Expected {valid_value!r} in {got!r}"
+
+
 async def test_e2e_unknown_value_refused_and_opt_in(
     project_id: int,
     allure_client,
     cleanup_tracker: CleanupTracker,
-):
-    """E2E: unknown value refused by default, accepted with allow_new_values=True."""
+) -> None:
+    """Unknown value rejected by default; accepted with allow_new_values=True and persisted."""
     service = TestCaseService(client=allure_client)
     fields = await service.get_custom_fields()
-    fields_with_values = [f for f in fields if f.get("values")]
-    if not fields_with_values:
-        pytest.skip(f"No custom fields with values in project {project_id} — cannot test GH-522")
-    target = fields_with_values[0]
-    field_name = target["name"]
-    allowed = target["values"]
-    if not allowed:
-        pytest.skip(f"Field {field_name} has empty allowed values — need constrained field")
-    invalid_value = f"GH522_INVALID_{field_name}_UNIQUE"
+    with_values = [f for f in fields if f.get("values")]
+    if not with_values:
+        pytest.skip(f"No constrained custom fields in project {project_id} — cannot test GH-522")
+    # Prefer a single-select field so the value round-trip shape is scalar.
+    # Fall back to any field if single_select is not exposed / all are multi.
+    resolved = await service._get_resolved_custom_fields(project_id)
+    candidate_names = [f["name"] for f in with_values]
+    single_names = [n for n in candidate_names if resolved.get(n, {}).get("single_select") is True]
+    target_name = (single_names or candidate_names)[0]
+    target_info = resolved[target_name]
+    allowed = target_info["values"]
+    assert allowed, f"Field {target_name} has empty allowed values"
+
+    invalid_value = f"GH522_UNKNOWN_{target_name}_UNIQUE"
     assert invalid_value not in allowed
+
     with pytest.raises(AllureValidationError) as exc:
-        await service.create_test_case(name="GH522 E2E refused", custom_fields={field_name: invalid_value})
+        await service.create_test_case(name="GH522 E2E unknown refused", custom_fields={target_name: invalid_value})
     msg = str(exc.value)
-    assert field_name in msg
-    assert "Allowed:" in msg
+    assert target_name in msg
+    assert "Allowed:" in msg or "allowed" in msg.lower()
+
     created = await service.create_test_case(
-        name="GH522 E2E opt-in", custom_fields={field_name: invalid_value}, allow_new_values=True
+        name=f"GH522 E2E opt-in {target_name}",
+        custom_fields={target_name: invalid_value},
+        allow_new_values=True,
     )
     assert created.id is not None
     cleanup_tracker.track_test_case(created.id)
+
+    stored = await service.get_test_case_custom_fields_values(created.id)
+    assert target_name in stored
+    got = stored[target_name]
+    got_list = got if isinstance(got, list) else [got]
+    assert invalid_value in got_list, f"Opt-in value not persisted: expected {invalid_value!r} in {got!r}"
+
+
+async def test_e2e_multi_select_multi_values_round_trip(
+    project_id: int,
+    allure_client,
+    cleanup_tracker: CleanupTracker,
+) -> None:
+    """Multi-select field: setting multiple valid values round-trips as a list."""
+    service = TestCaseService(client=allure_client)
+    resolved = await service._get_resolved_custom_fields(project_id)
+    # Allure multi-select = single_select is False / None-ish; we use explicit False check
+    # and fall back to a field with at least 2 allowed values if single_select is not populated.
+    multi_candidates = [name for name, info in resolved.items() if info.get("single_select") is False]
+    if not multi_candidates:
+        # Fallback: any field with >=2 values that's not marked single-select True
+        multi_candidates = [
+            name
+            for name, info in resolved.items()
+            if len(info.get("values", [])) >= 2 and info.get("single_select") is not True
+        ]
+    if not multi_candidates:
+        pytest.skip(f"No multi-select custom field in project {project_id} — cannot test multi-value round-trip")
+    field_name = multi_candidates[0]
+    allowed = resolved[field_name]["values"]
+    assert len(allowed) >= 2, f"Multi-select {field_name} needs >=2 values, has {allowed}"
+    values = allowed[:2]
+
+    created = await service.create_test_case(
+        name=f"GH522 E2E multi-select {field_name}",
+        custom_fields={field_name: values},
+    )
+    assert created.id is not None
+    cleanup_tracker.track_test_case(created.id)
+
+    stored = await service.get_test_case_custom_fields_values(created.id)
+    assert field_name in stored
+    got = stored[field_name]
+    assert isinstance(got, list), f"Multi-select should round-trip as list, got {got!r}"
+    assert set(values).issubset(set(got)), f"Expected {values!r} subset of {got!r}"
 
 
 async def test_e2e_missing_field_suggests_and_lists_available(
     project_id: int,
     allure_client,
     cleanup_tracker: CleanupTracker,
-):
-    """E2E: missing field error lists available fields and suggests close matches."""
+) -> None:
+    """Missing field error lists available fields and suggests close matches."""
     service = TestCaseService(client=allure_client)
     fields = await service.get_custom_fields()
     if not fields:
@@ -55,30 +152,3 @@ async def test_e2e_missing_field_suggests_and_lists_available(
     assert "Available custom fields" in msg
     assert real_name in msg
     assert "Did you mean" in msg
-
-
-async def test_e2e_empty_field_requires_opt_in(
-    project_id: int,
-    allure_client,
-    cleanup_tracker: CleanupTracker,
-):
-    """E2E: field with no predefined values requires allow_new_values."""
-    service = TestCaseService(client=allure_client)
-    fields = await service.get_custom_fields()
-    empty_fields = [f for f in fields if not f.get("values")]
-    if not empty_fields:
-        pytest.skip(
-            f"No free-text custom fields (empty values) in project {project_id} — GH-522 empty-field case not testable"
-        )
-    field_name = empty_fields[0]["name"]
-    test_value = "GH522_EMPTY_FIELD_VALUE"
-    with pytest.raises(AllureValidationError) as exc:
-        await service.create_test_case(name="GH522 E2E empty refused", custom_fields={field_name: test_value})
-    msg = str(exc.value)
-    assert "no predefined values" in msg.lower()
-    assert "allow_new_values" in msg.lower()
-    created = await service.create_test_case(
-        name="GH522 E2E empty opt-in", custom_fields={field_name: test_value}, allow_new_values=True
-    )
-    assert created.id is not None
-    cleanup_tracker.track_test_case(created.id)
