@@ -3219,12 +3219,14 @@ class AllureClient:
         page_idx = 0
         while True:
             page = await self._call_api(v2_api.find_by_project1(project_id=project_id, page=page_idx, size=100))
-            if page.content:
-                all_cf_projects.extend(page.content)
-            # Stop if explicitly last, empty page, or server didn't set pagination (last=None → single page)
-            if page.last is not False or not page.content:
+            page_content = getattr(page, "content", None)
+            if page_content:
+                all_cf_projects.extend(page_content)
+            last = getattr(page, "last", None)
+            total_pages = getattr(page, "total_pages", None)
+            if last is not False or not page_content:
                 break
-            if page.total_pages is not None and page_idx + 1 >= page.total_pages:
+            if total_pages is not None and page_idx + 1 >= total_pages:
                 break
             page_idx += 1
 
@@ -3247,11 +3249,14 @@ class AllureClient:
                             size=100,
                         )
                     )
-                    if values_page.content:
-                        all_values.extend([CustomFieldValueDto(id=v.id, name=v.name) for v in values_page.content])
-                    if values_page.last is not False or not values_page.content:
+                    values_content = getattr(values_page, "content", None)
+                    if values_content:
+                        all_values.extend([CustomFieldValueDto(id=v.id, name=v.name) for v in values_content])
+                    last_v = getattr(values_page, "last", None)
+                    total_pages_v = getattr(values_page, "total_pages", None)
+                    if last_v is not False or not values_content:
                         break
-                    if values_page.total_pages is not None and val_page_idx + 1 >= values_page.total_pages:
+                    if total_pages_v is not None and val_page_idx + 1 >= total_pages_v:
                         break
                     val_page_idx += 1
 
