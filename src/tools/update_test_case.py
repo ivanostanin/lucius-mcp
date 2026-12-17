@@ -32,6 +32,13 @@ async def update_test_case(
         dict[str, str | list[str]] | None,
         Field(description="Dictionary of custom fields to update (Name -> Value or list of values)"),
     ] = None,
+    allow_new_values: Annotated[
+        bool | None,
+        Field(
+            description="If True, allow custom field values not in the field's allowed list. "
+            "By default unknown values are refused. Use this to create new values on-the-fly."
+        ),
+    ] = None,
     automated: Annotated[bool | None, Field(description="Set whether the test case is automated")] = None,
     expected_result: Annotated[str | None, Field(description="Global expected result for the test case")] = None,
     status_id: Annotated[int | None, Field(description="ID of the test case status")] = None,
@@ -97,6 +104,7 @@ async def update_test_case(
         attachments: New list of global attachments. Each dict has ``name`` and
             either ``content`` (base64) or ``url``.
         custom_fields: Custom field updates as a name-to-value (or list of values) mapping.
+        allow_new_values: If True, allow values not in allowed list.
         automated: Whether the test case is automated.
         expected_result: Global expected result for the test case.
         status_id: ID of the test case status.
@@ -149,6 +157,7 @@ async def update_test_case(
             tags=tags,
             attachments=attachments,
             custom_fields=custom_fields,
+            allow_new_values=allow_new_values,
             automated=automated,
             expected_result=expected_result,
             status_id=status_id,

@@ -33,9 +33,10 @@ async def test_create_test_case_aggregated_missing_fields_error(service, mock_cl
     Test that providing multiple missing custom fields returns a single aggregated error
     listing ALL missing fields, not just the first one.
     """
-    # Define one existing field
+    # Define one existing field (allow Value)
     existing_cf = CustomFieldProjectWithValuesDto(
-        custom_field=CustomFieldProjectDto(custom_field=CustomFieldDto(id=100, name="ExistingField"))
+        custom_field=CustomFieldProjectDto(custom_field=CustomFieldDto(id=100, name="ExistingField")),
+        values=[CustomFieldValueDto(id=100, name="Value")],
     )
 
     # Mock the client method directly

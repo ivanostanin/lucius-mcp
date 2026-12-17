@@ -3267,9 +3267,11 @@ class AllureClient:
                     )
                 )
             except AllureAPIError as e:
-                # If fetching values fails for one field, log and continue
-                logger.warning(f"Failed to fetch values for custom field {cf_proj.custom_field.name}: {e}")
-                results.append(CustomFieldProjectWithValuesDto(custom_field=cf_proj, values=[]))
+                logger.error(f"Failed to fetch values for custom field {cf_proj.custom_field.name}: {e}")
+                raise AllureAPIError(
+                    f"Failed to fetch allowed values for custom field "
+                    f"'{cf_proj.custom_field.name}' (id={cf_proj.custom_field.id}): {e}"
+                ) from e
 
         return results
 

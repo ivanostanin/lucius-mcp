@@ -39,6 +39,14 @@ async def create_test_case(
             "Example: {'Layer': 'UI', 'Components': ['Auth', 'DB']}"
         ),
     ] = None,
+    allow_new_values: Annotated[
+        bool,
+        Field(
+            description="If True, allow custom field values not in the field's allowed list. "
+            "By default unknown values are refused. Use this to create new values on-the-fly "
+            "or use create_custom_field_value first."
+        ),
+    ] = False,
     test_layer_id: Annotated[
         int | None,
         Field(
@@ -98,6 +106,7 @@ async def create_test_case(
                                     'content_type': 'application/pdf'}]
         custom_fields: Dictionary of custom field names and their values (string or list of strings).
                        Example: {'Layer': 'UI', 'Components': ['Auth', 'DB']}
+        allow_new_values: If True, allow custom field values not in allowed list.
         test_layer_id: Optional test layer ID to assign (use list_test_layers to find IDs).
         test_layer_name: Optional test layer name to assign (exact case-sensitive match).
         issues: Optional list of issue keys to link (e.g., ['PROJ-123']).
@@ -122,6 +131,7 @@ async def create_test_case(
             tags=tags,
             attachments=attachments,
             custom_fields=custom_fields,
+            allow_new_values=allow_new_values,
             test_layer_id=test_layer_id,
             test_layer_name=test_layer_name,
             issues=issues,
