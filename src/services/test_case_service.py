@@ -472,11 +472,15 @@ class TestCaseService:
     def _remove_scenario_ids(value: object) -> object:
         """Strip server-generated IDs so recreated equivalent steps compare equal."""
         if isinstance(value, dict):
-            return {
-                key: TestCaseService._remove_scenario_ids(item)
-                for key, item in value.items()
-                if key not in {"id", "step_id", "stepId"}
-            }
+            normalized: dict[str, object] = {}
+            for key, item in value.items():
+                if key in {"id", "step_id", "stepId"}:
+                    continue
+                norm_item = TestCaseService._remove_scenario_ids(item)
+                if key == "steps" and norm_item == []:
+                    continue
+                normalized[key] = norm_item
+            return normalized
         if isinstance(value, list):
             return [TestCaseService._remove_scenario_ids(item) for item in value]
         return value
@@ -1238,7 +1242,7 @@ class TestCaseService:
                         type="BodyStepDto",
                         body=action,
                         expected_result=expected or None,
-                        steps=children,
+                        steps=children or None,
                     )
                 )
             )
@@ -1793,50 +1797,201 @@ class TestCaseService:
             last_step_id = await self._recursive_add_step(test_case_id, step_dto, after_id=last_step_id)
         return last_step_id
 
+    # ------------------------------------------------------------------
+    # Snapshot helpers for scenario rollback
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _snapshot_step_dict(wrapper: SharedStepScenarioDtoStepsInner) -> dict[str, object] | None:
+        """Convert a read-DTO step wrapper back to the ``{"action": ...}`` dict form."""
+        inst = wrapper.actual_instance
+        if inst is None:
+            return None
+        if isinstance(inst, SharedStepStepDto):
+            return {"shared_step_id": inst.shared_step_id}
+        if isinstance(inst, AttachmentStepDto):
+            return {"attachment_id": inst.attachment_id, "name": getattr(inst, "name", None)}
+        if isinstance(inst, ExpectedBodyStepDto):
+            return {"action": inst.body or ""}
+        if isinstance(inst, BodyStepDto):
+            return TestCaseService._snapshot_body_step(inst)
+        return None
+
+    @staticmethod
+    def _snapshot_body_step(inst: BodyStepDto) -> dict[str, object]:
+        """Snapshot a BodyStepDto (with expected + nested children)."""
+        d: dict[str, object] = {"action": inst.body or ""}
+        expected = getattr(inst, "expected_result", None)
+        if expected:
+            d["expected"] = expected
+        children = getattr(inst, "steps", None)
+        if children:
+            nested: list[dict[str, object]] = []
+            for child in children:
+                sd = TestCaseService._snapshot_step_dict(child)
+                if sd is not None:
+                    nested.append(sd)
+            if nested:
+                d["steps"] = nested
+        return d
+
+    @staticmethod
+    def _snapshot_scenario_dicts(scenario: TestCaseScenarioV2Dto | None) -> list[dict[str, object]]:
+        """Snapshot an entire scenario as a list of step dicts."""
+        if scenario is None or not scenario.steps:
+            return []
+        out: list[dict[str, object]] = []
+        for w in scenario.steps:
+            sd = TestCaseService._snapshot_step_dict(w)
+            if sd is not None:
+                out.append(sd)
+        return out
+
+    async def _restore_scenario_from_snapshot(
+        self,
+        test_case_id: int,
+        snapshot_dicts: list[dict[str, object]],
+    ) -> None:
+        """Best-effort restore of a scenario from a snapshot of step dicts."""
+        if not snapshot_dicts:
+            return
+        # Separate body/shared steps from global attachment refs.
+        body_dicts: list[dict[str, object]] = []
+        attachment_refs: list[dict[str, object]] = []
+        for sd in snapshot_dicts:
+            if "attachment_id" in sd and "action" not in sd and "shared_step_id" not in sd:
+                attachment_refs.append(sd)
+            else:
+                body_dicts.append(sd)
+        # Rebuild write-DTOs via the same builder used for normal updates,
+        # then re-create step by step.  Attachment refs from the old scenario
+        # already have server-side attachment rows; re-create as attachment
+        # steps directly so we don't need to re-upload content.
+        dtos = await self._build_steps_dtos_from_list(test_case_id, body_dicts)
+        # Append attachment DTOs
+        for ref in attachment_refs:
+            aid = ref.get("attachment_id")
+            if isinstance(aid, int):
+                dtos.append(
+                    SharedStepScenarioDtoStepsInner(
+                        actual_instance=AttachmentStepDtoWithName(
+                            type="AttachmentStepDto",
+                            attachment_id=aid,
+                            name=ref.get("name"),
+                        )
+                    )
+                )
+        last_step_id: int | None = None
+        for dto in dtos:
+            last_step_id = await self._recursive_add_step(test_case_id, dto, after_id=last_step_id)
+
+    async def _verify_scenario(
+        self,
+        test_case_id: int,
+        expected_steps: list[SharedStepScenarioDtoStepsInner],
+    ) -> None:
+        """Read the scenario back and ensure it matches the request.
+
+        If leftover top-level steps remain (e.g. the clear PATCH was a no-op
+        on some API versions) we fall back to deleting them one by one.
+        """
+        if not expected_steps:
+            return
+        persisted = await self._client.get_test_case_scenario(test_case_id)
+        expected_sigs, _ = self._scenario_change_signatures(TestCaseScenarioV2Dto(steps=expected_steps))
+        persisted_sigs, _ = self._scenario_change_signatures(persisted)
+        if persisted_sigs == expected_sigs:
+            return
+        # Mismatch — likely old steps still present alongside new ones.
+        # Fall back: delete any persisted step whose signature is not in the
+        # expected set (IDs stripped, so comparison is by content).
+        expected_set = {str(s) for s in expected_sigs}
+        for wrapper in list(persisted.steps or []):
+            inst = wrapper.actual_instance
+            if inst is None:
+                continue
+            sig = str(self._remove_scenario_ids(inst.model_dump(mode="json", exclude_none=True)))
+            if sig not in expected_set:
+                sid = getattr(inst, "id", None)
+                if isinstance(sid, int):
+                    try:
+                        await self._client.delete_scenario_step(sid)
+                    except Exception as del_err:
+                        logger.warning("Fallback delete of stale step %s failed: %s", sid, del_err)
+        # Re-read to confirm cleanup; if still mismatched, surface it.
+        rechecked = await self._client.get_test_case_scenario(test_case_id)
+        rechecked_sigs, _ = self._scenario_change_signatures(rechecked)
+        if rechecked_sigs != expected_sigs:
+            logger.warning(
+                "Scenario verification mismatch for test_case %s: "
+                "expected %d body steps, got %d after fallback cleanup",
+                test_case_id,
+                len(expected_sigs),
+                len(rechecked_sigs),
+            )
+
     async def _recreate_scenario(self, test_case_id: int, steps: list[SharedStepScenarioDtoStepsInner]) -> None:
-        """Recreate the entire scenario step by step."""
-        # 1. Fetch current scenario for rollback in case of failure
+        """Recreate the entire scenario step by step with rollback and verification."""
+        # 1. Snapshot current scenario for rollback (as serialisable dicts).
+        snapshot_dicts: list[dict[str, object]] = []
         try:
-            previous_scenario = await self._client.get_test_case_scenario(test_case_id)
-        except Exception:
-            # If we can't get current scenario, we can't rollback to it. Proceed with caution.
-            previous_scenario = None
+            _prev = await self._client.get_test_case_scenario(test_case_id)
+            snapshot_dicts = self._snapshot_scenario_dicts(_prev)
+        except Exception:  # noqa: S110 - snapshot is best-effort; proceed without rollback
+            pass
 
         try:
-            # 2. Clear existing scenario
+            # 2. Clear existing scenario.
             await self._client.update_test_case(
                 test_case_id, TestCasePatchV2Dto(scenario=TestCaseScenarioV2Dto(steps=[]))
             )
 
-            # 3. Recursively add steps
+            # 3. Recursively add new steps.
             last_step_id: int | None = None
             for step in steps:
                 last_step_id = await self._recursive_add_step(test_case_id, step, after_id=last_step_id)
 
-        except Exception as e:
-            # Rollback Attempt
-            if previous_scenario and previous_scenario.steps:
+            # 4. Verify persisted scenario matches the request.
+            if steps:
                 try:
-                    # Clear any partial progress
+                    await self._verify_scenario(test_case_id, steps)
+                except Exception as verify_err:
+                    logger.warning("Scenario verification failed for %s: %s", test_case_id, verify_err)
+
+        except Exception as e:
+            # Rollback: clear any partial progress and restore the snapshot.
+            rollback_error: Exception | None = None
+            if snapshot_dicts:
+                try:
                     await self._client.update_test_case(
                         test_case_id, TestCasePatchV2Dto(scenario=TestCaseScenarioV2Dto(steps=[]))
                     )
-                    # Attempt to restore previous steps
-                    # Note: We can only best-effort restore. IDs will change.
-                    # We need to convert TestCaseScenarioDto steps -> SharedStepScenarioDtoStepsInner
-                    # This is complex because Read DTOs != Write DTOs.
-                    # For now, we raise a clear error indicating data was lost/partial.
-                    # Ideally, we would have logic to convert Read -> Write DTOs, but that's a larger feature.
-                    # Given the scope, raising a critical error is better than silent failure.
-                    pass
-                except Exception as rollback_error:
-                    # We log this as a warning because the original error will be raised anyway
+                    await self._restore_scenario_from_snapshot(test_case_id, snapshot_dicts)
+                except Exception as re:
+                    rollback_error = re
                     logger.warning(
-                        f"Rollback failed during scenario recreation. Partial data may persist. Error: {rollback_error}"
+                        "Rollback failed during scenario recreation for %s. Partial data may persist. Error: %s",
+                        test_case_id,
+                        re,
                     )
+            # Build an actionable error that always includes the snapshot.
+            import json as _json
 
+            snapshot_json = (
+                _json.dumps(snapshot_dicts, ensure_ascii=False, indent=2)
+                if snapshot_dicts
+                else "(no previous steps to restore)"
+            )
+            if rollback_error:
+                rollback_note = f" Rollback also failed: {rollback_error}."
+            elif snapshot_dicts:
+                rollback_note = " Previous steps were restored."
+            else:
+                rollback_note = ""
             raise AllureAPIError(
-                f"Failed to recreate scenario. Steps may be partially applied or lost. Error: {e}"
+                f"Failed to recreate scenario for test case {test_case_id}: {e}. "
+                f"The scenario was cleared and the error occurred before all new steps were applied."
+                f"{rollback_note} Previous steps snapshot (use to restore manually if needed):\n{snapshot_json}"
             ) from e
 
     async def _recursive_add_step(

@@ -41,18 +41,22 @@ async def test_e2e_u5_update_steps(
     update_data = TestCaseUpdate(steps=new_steps)
     await service.update_test_case(test_case_id, update_data)
 
-    # Verify steps replaced
+    # Verify steps replaced — exact count (catches leftover old steps from a
+    # no-op clear PATCH) and that old steps are gone.
     updated_scenario = await allure_client.get_test_case_scenario(test_case_id)
     assert updated_scenario.steps is not None
-    assert len(updated_scenario.steps) >= 3
+    # 3 body steps + nested attachments expanded by the API; filter to body-only for count.
+    body_steps = [s for s in updated_scenario.steps if s.actual_instance and hasattr(s.actual_instance, "body")]
+    assert len(body_steps) == 3, (
+        f"Expected exactly 3 body steps after replacement, got {len(body_steps)}: "
+        f"{[getattr(s.actual_instance, 'body', None) for s in body_steps]}"
+    )
 
-    # Verify the new steps are present
-    step_bodies = []
-    for step in updated_scenario.steps:
-        if step.actual_instance and hasattr(step.actual_instance, "body"):
-            step_bodies.append(step.actual_instance.body)
-
-    assert "New Step 1" in step_bodies or "New Step 2" in step_bodies or "New Step 3" in step_bodies
+    step_bodies = [getattr(s.actual_instance, "body", None) for s in body_steps]
+    assert "New Step 1" in step_bodies
+    assert "New Step 2" in step_bodies
+    assert "New Step 3" in step_bodies
+    assert "Initial Step 1" not in step_bodies, "Old step was not removed — clear PATCH may have been a no-op"
 
 
 async def test_e2e_u6_update_global_attachments(
