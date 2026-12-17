@@ -140,3 +140,64 @@ async def test_create_creates_nested_steps(service: TestCaseService, mock_client
     assert calls[0].kwargs["step"].parent_id is None
     assert calls[1].kwargs["step"].body == "Child"
     assert calls[1].kwargs["step"].parent_id == 1000
+
+
+# GH-524: null step fields must not be saved as the string "None"
+
+
+@pytest.mark.asyncio
+async def test_build_steps_with_null_expected_produces_no_expected_result(
+    service: TestCaseService,
+) -> None:
+    """A step with expected=None (from JSON null) must have no expected result, not 'None'."""
+    dtos = await service._build_steps_dtos_from_list(1, [{"action": "Open page", "expected": None}])
+    assert len(dtos) == 1
+    actual = dtos[0].actual_instance
+    assert actual is not None
+    assert getattr(actual, "body", None) == "Open page"
+    # expected=None -> expected_result should be None, not the string "None"
+    assert getattr(actual, "expected_result", None) is None
+    assert getattr(actual, "body", None) != "None"
+
+
+@pytest.mark.asyncio
+async def test_build_steps_with_missing_expected_produces_no_expected_result(
+    service: TestCaseService,
+) -> None:
+    dtos = await service._build_steps_dtos_from_list(1, [{"action": "Open page"}])
+    assert len(dtos) == 1
+    assert getattr(dtos[0].actual_instance, "expected_result", None) is None
+
+
+@pytest.mark.asyncio
+async def test_build_steps_with_null_expected_nested(service: TestCaseService) -> None:
+    """Nested steps with explicit null expected must also not become 'None'."""
+    dtos = await service._build_steps_dtos_from_list(
+        1,
+        [{"action": "Parent", "expected": None, "steps": [{"action": "Child", "expected": None}]}],
+    )
+    assert len(dtos) == 1
+    parent = dtos[0].actual_instance
+    assert getattr(parent, "expected_result", None) is None
+    children = getattr(parent, "steps", None)
+    assert children is not None and len(children) == 1
+    assert getattr(children[0].actual_instance, "expected_result", None) is None
+
+
+@pytest.mark.asyncio
+async def test_create_persists_null_expected_as_absent(service: TestCaseService, mock_client: AsyncMock) -> None:
+    """End-to-end via create: null expected must not create an expected child step."""
+    mock_client.create_test_case.return_value = Mock(id=101, name="GH-524")
+    # Simulate API returning no expectedResultId when with_expected_result is False
+    mock_client.create_scenario_step.return_value = ScenarioStepCreatedResponseDto(created_step_id=1000, scenario=None)
+
+    await service.create_test_case("GH-524", steps=[{"action": "Open page", "expected": None}])
+
+    # Only the action step should be created; expected must not trigger a second call
+    assert mock_client.create_scenario_step.call_count == 1
+    first = mock_client.create_scenario_step.call_args_list[0]
+    assert first.kwargs["step"].body == "Open page"
+    # with_expected_result must be False (empty expected maps to None)
+    assert first.kwargs["with_expected_result"] is False
+    # Ensure no step body is the string "None"
+    assert first.kwargs["step"].body != "None"

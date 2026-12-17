@@ -1205,8 +1205,10 @@ class TestCaseService:
         """Convert list of step dicts to DTOs for PATCH."""
         dtos = []
         for s in steps:
-            action = str(s.get("action", ""))
-            expected = str(s.get("expected", ""))
+            action_raw = s.get("action")
+            action = action_raw if isinstance(action_raw, str) else ""
+            expected_raw = s.get("expected")
+            expected = expected_raw if isinstance(expected_raw, str) else ""
             step_attachments = s.get("attachments", [])
 
             children: list[SharedStepScenarioDtoStepsInner] = []

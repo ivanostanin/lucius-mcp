@@ -246,6 +246,35 @@ async def test_delete_shared_step_idempotent(service, mock_client):
     mock_client.delete_shared_step.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_create_shared_step_null_expected_not_saved_as_none(service, mock_client):
+    """GH-524: null expected/action must not be saved as the string 'None'."""
+    mock_client.create_shared_step.return_value = SharedStepDto(id=100, name="GH-524", project_id=1)
+    action_mock = MagicMock()
+    action_mock.created_step_id = 201
+    mock_client.create_shared_step_scenario_step.return_value = action_mock
+
+    # Pass explicit None for expected (simulates JSON null)
+    await service.create_shared_step(name="GH-524", steps=[{"action": "Open page", "expected": None}])
+
+    assert mock_client.create_shared_step_scenario_step.call_count == 1
+    action_call = mock_client.create_shared_step_scenario_step.call_args_list[0]
+    assert action_call[0][0].body == "Open page"
+    assert action_call[0][0].body != "None"
+    # Null expected must not produce a second (expected) step nor a patch
+    mock_client.patch_shared_step_scenario_step.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_shared_step_null_action_handled(service, mock_client):
+    """GH-524 regression: null action must not become the string 'None'."""
+    mock_client.create_shared_step.return_value = SharedStepDto(id=101, name="GH-524 action", project_id=1)
+    # _add_steps skips creation when action is falsy; null should result in no step, not "None"
+    await service.create_shared_step(name="GH-524 action", steps=[{"action": None, "expected": None}])
+
+    mock_client.create_shared_step_scenario_step.assert_not_called()
+
+
 @pytest.mark.priority("P1")
 @pytest.mark.asyncio
 async def test_delete_shared_step_already_archived(service, mock_client):
