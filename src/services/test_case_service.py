@@ -110,6 +110,18 @@ class DeleteResult:
     name: str | None = None
 
 
+@dataclass
+class TestCaseUpsertResult:
+    """Structured result of an upsert by external key."""
+
+    action: str  # created | updated | unchanged | conflict | skipped_possible_duplicate
+    id: int | None
+    ids: list[int] | None  # conflict / skipped_possible_duplicate
+    changed_fields: list[str]
+    name: str | None
+    url: str | None
+
+
 class TestCaseService:
     """Service for managing Test Cases in Allure TestOps."""
 
@@ -2218,3 +2230,713 @@ class TestCaseService:
                 after_id=last_step_id,
             )
             last_step_id = response.created_step_id
+
+    # ======================================================================
+    # Upsert by external key (Story 13.2)
+    # ======================================================================
+
+    async def upsert_test_case(  # noqa: C901
+        self,
+        key: dict[str, str],
+        name: str | None = None,
+        description: str | None = None,
+        precondition: str | None = None,
+        expected_result: str | None = None,
+        steps: list[dict[str, object]] | None = None,
+        tags: list[str] | None = None,
+        custom_fields: dict[str, str | list[str]] | None = None,
+        allow_new_values: bool | None = None,
+        test_layer_id: int | None = None,
+        test_layer_name: str | None = None,
+        status_id: int | None = None,
+        workflow_id: int | None = None,
+        links: list[dict[str, str]] | None = None,
+        issues: list[str] | None = None,
+        integration_id: int | None = None,
+        integration_name: str | None = None,
+        attachments: list[dict[str, str]] | None = None,
+        automated: bool | None = None,
+        on_possible_duplicate: str = "skip",
+        confirm: bool = False,
+    ) -> "TestCaseUpsertResult":
+        """Idempotent upsert keyed on an external identifier.
+
+        Discriminates the external key as either ``{"tag": "TC-XXX"}`` or
+        ``{"custom_field": "External ID", "value": "..."}`` (exactly one).
+        Searches via the existing AQL path, then does 0/1/>1 dispatch:
+        - 0: create (or ``skipped_possible_duplicate`` when enabled and name-similar)
+        - 1: minimal-diff update (unchanged when nothing differs)
+        - >1: conflict (never writes)
+
+        When ``confirm`` is False this is a preview — no writes are performed
+        but action/id/changed_fields are computed from the minimal diff.
+        """
+        # ---- Validate key shape ----
+        self._validate_upsert_key(key)
+
+        if on_possible_duplicate not in ("skip", "create"):
+            raise AllureValidationError(
+                "on_possible_duplicate must be 'skip' or 'create'",
+            )
+
+        # Validate desired-state fields early (same rules as create/update)
+        if name is not None:
+            self._validate_name(name)
+        if steps is not None:
+            self._validate_steps(steps)
+        if tags is not None:
+            self._validate_tags(tags)
+        if attachments is not None:
+            self._validate_attachments(attachments)
+        if custom_fields is not None:
+            self._validate_custom_fields(custom_fields)
+        if links is not None and not isinstance(links, list):
+            raise AllureValidationError("links must be a list")
+
+        # Also validate test_layer mutual exclusivity early
+        if test_layer_id is not None and test_layer_name is not None:
+            raise AllureValidationError(
+                "Provide only one of test_layer_id or test_layer_name (they are mutually exclusive)."
+            )
+
+        # For custom_field key: verify field exists in project BEFORE any search/write
+        is_tag_key = "tag" in key
+        if not is_tag_key:
+            custom_field_name: str = key["custom_field"]
+            project_cfs = await self._get_resolved_custom_fields(self._project_id)
+            if custom_field_name not in project_cfs:
+                available = sorted(project_cfs.keys())
+                suggestions = self._suggest_field_names([custom_field_name], available)
+                msg = f"Custom field '{custom_field_name}' not found in project {self._project_id}."
+                if available:
+                    msg += f"\nAvailable custom fields: {', '.join(available)}"
+                if suggestions:
+                    msg += "\n" + "\n".join(suggestions)
+                raise AllureValidationError(msg)
+
+        # ---- Pre-validate all mutating inputs before any write (GH-520) ----
+        # Resolve custom_fields when present
+        if custom_fields is not None:
+            await self._build_custom_field_dtos(
+                self._project_id, custom_fields, allow_new_values=bool(allow_new_values)
+            )
+        # Resolve test_layer
+        if test_layer_id is not None or test_layer_name is not None:
+            await self._validate_test_layer(test_layer_id=test_layer_id, test_layer_name=test_layer_name)
+        # Resolve integration/issues when needed
+        if issues:
+            current_project_id_for_issues = self._project_id
+            # Issues validation (format) happens inside _build_issue_dtos
+            await self._build_issue_dtos(
+                issues,
+                integration_id=integration_id,
+                integration_name=integration_name,
+                project_id=current_project_id_for_issues,
+            )
+
+        # ---- Search by key ----
+        matching_ids = await self._find_test_cases_by_external_key(key)
+
+        # ---- >1 match: conflict ----
+        if len(matching_ids) > 1:
+            sorted_ids = sorted(matching_ids)
+            return TestCaseUpsertResult(
+                action="conflict",
+                id=None,
+                ids=sorted_ids,
+                changed_fields=[],
+                name=None,
+                url=None,
+            )
+
+        base_url = self._client.get_base_url()
+        project_id = self._client.get_project()
+
+        # ---- 1 match: minimal-diff update path ----
+        if len(matching_ids) == 1:
+            matched_id = matching_ids[0]
+            # Fetch current persisted state
+            current_case = await self.get_test_case(matched_id)
+            current_scenario: TestCaseScenarioV2Dto | None = None
+            if steps is not None:
+                try:
+                    current_scenario = await self._client.get_test_case_scenario(matched_id)
+                except Exception:
+                    current_scenario = None
+
+            current_custom_fields: dict[str, str | list[str]] | None = None
+            if custom_fields is not None:
+                current_custom_fields = await self.get_test_case_custom_fields_values(matched_id)
+
+            changed_fields = self._compute_upsert_changed_fields(
+                current_case=current_case,
+                current_scenario=current_scenario,
+                current_custom_fields=current_custom_fields,
+                desired_name=name,
+                desired_description=description,
+                desired_precondition=precondition,
+                desired_expected_result=expected_result,
+                desired_steps=steps,
+                desired_tags=tags,
+                desired_custom_fields=custom_fields,
+                desired_links=links,
+                desired_status_id=status_id,
+                desired_workflow_id=workflow_id,
+                desired_test_layer_id=test_layer_id,
+                desired_test_layer_name=test_layer_name,
+                desired_automated=automated,
+                desired_attachments=attachments,
+            )
+
+            if not changed_fields:
+                if issues:
+                    # Issues are append-only — check if any desired issue is not yet linked
+                    existing_issue_pairs = {
+                        (i.name.upper(), i.integration_id)
+                        for i in (getattr(current_case, "issues", None) or [])
+                        if getattr(i, "name", None)
+                    }
+                    pending_dtos = await self._build_issue_dtos(
+                        issues, integration_id=integration_id, integration_name=integration_name, project_id=project_id
+                    )
+                    desired_pairs = {(d.name or "", d.integration_id) for d in pending_dtos}
+                    if desired_pairs - existing_issue_pairs:
+                        changed_fields = ["issues"]
+                if not changed_fields:
+                    url = self._build_test_case_url(base_url, project_id, matched_id)
+                    return TestCaseUpsertResult(
+                        action="unchanged",
+                        id=matched_id,
+                        ids=None,
+                        changed_fields=[],
+                        name=getattr(current_case, "name", None),
+                        url=url,
+                    )
+
+            # Preview: no write
+            if not confirm:
+                url = self._build_test_case_url(base_url, project_id, matched_id)
+                return TestCaseUpsertResult(
+                    action="updated",
+                    id=matched_id,
+                    ids=None,
+                    changed_fields=changed_fields,
+                    name=getattr(current_case, "name", None),
+                    url=url,
+                )
+
+            # Write: minimal-diff update via existing helpers
+            await self._apply_upsert_updates(
+                test_case_id=matched_id,
+                current_case=current_case,
+                changed_fields=changed_fields,
+                desired_name=name,
+                desired_description=description,
+                desired_precondition=precondition,
+                desired_expected_result=expected_result,
+                desired_steps=steps,
+                desired_tags=tags,
+                desired_custom_fields=custom_fields,
+                desired_allow_new_values=allow_new_values,
+                desired_links=links,
+                desired_status_id=status_id,
+                desired_workflow_id=workflow_id,
+                desired_test_layer_id=test_layer_id,
+                desired_test_layer_name=test_layer_name,
+                desired_automated=automated,
+                desired_issues=issues,
+                desired_integration_id=integration_id,
+                desired_integration_name=integration_name,
+                desired_attachments=attachments,
+            )
+            # Fetch updated case for URL/name
+            updated_case = await self.get_test_case(matched_id)
+            url = self._build_test_case_url(base_url, project_id, matched_id)
+            return TestCaseUpsertResult(
+                action="updated",
+                id=matched_id,
+                ids=None,
+                changed_fields=changed_fields,
+                name=getattr(updated_case, "name", None) or getattr(current_case, "name", None),
+                url=url,
+            )
+
+        # ---- 0 matches: possible_duplicate guard then create ----
+        # possible_duplicate: search for name-similar cases without the key
+        if on_possible_duplicate == "skip" and name is not None:
+            dup_ids = await self._find_possible_duplicates(name, existing_key=key)
+            if dup_ids:
+                return TestCaseUpsertResult(
+                    action="skipped_possible_duplicate",
+                    id=None,
+                    ids=sorted(dup_ids),
+                    changed_fields=[],
+                    name=None,
+                    url=None,
+                )
+
+        # Preview when 0 matches and not skipped
+        if not confirm:
+            # changed_fields for preview-create = what would be written
+            preview_fields = self._collect_supplied_field_names(
+                name=name,
+                description=description,
+                precondition=precondition,
+                expected_result=expected_result,
+                steps=steps,
+                tags=tags,
+                custom_fields=custom_fields,
+                links=links,
+                status_id=status_id,
+                workflow_id=workflow_id,
+                test_layer_id=test_layer_id,
+                test_layer_name=test_layer_name,
+                automated=automated,
+                issues=issues,
+                attachments=attachments,
+            )
+            return TestCaseUpsertResult(
+                action="created",
+                id=None,
+                ids=None,
+                changed_fields=preview_fields,
+                name=name,
+                url=None,
+            )
+
+        # Write: delegate to create_test_case with only supplied fields
+        # Ensure tag key is included in tags when matching by tag
+        create_tags = tags
+        if is_tag_key:
+            key_tag = key["tag"]
+            if create_tags is None:
+                create_tags = [key_tag]
+            elif key_tag not in create_tags:
+                create_tags = [*create_tags, key_tag]
+
+        if name is not None and (not isinstance(name, str) or not name.strip()):
+            raise AllureValidationError(
+                "Test case name is required when creating a new case via upsert (no match for key)."
+            )
+        created = await self.create_test_case(
+            name=name or "Untitled",  # NameError already raised if blank/None passed explicitly
+            description=description,
+            steps=steps,
+            tags=create_tags,
+            attachments=attachments,
+            custom_fields=custom_fields,
+            allow_new_values=bool(allow_new_values),
+            test_layer_id=test_layer_id,
+            test_layer_name=test_layer_name,
+            issues=issues,
+            integration_id=integration_id,
+            integration_name=integration_name,
+            precondition=precondition,
+            expected_result=expected_result,
+            links=links,
+        )
+        new_id = getattr(created, "id", None)
+        url = self._build_test_case_url(base_url, project_id, new_id) if isinstance(new_id, int) else None
+        written_fields = self._collect_supplied_field_names(
+            name=name,
+            description=description,
+            precondition=precondition,
+            expected_result=expected_result,
+            steps=steps,
+            tags=create_tags,
+            custom_fields=custom_fields,
+            links=links,
+            status_id=status_id,
+            workflow_id=workflow_id,
+            test_layer_id=test_layer_id,
+            test_layer_name=test_layer_name,
+            automated=automated,
+            issues=issues,
+            attachments=attachments,
+        )
+        return TestCaseUpsertResult(
+            action="created",
+            id=new_id if isinstance(new_id, int) else None,
+            ids=None,
+            changed_fields=written_fields,
+            name=getattr(created, "name", None),
+            url=url,
+        )
+
+    # ---- Upsert helpers ----
+
+    def _validate_upsert_key(self, key: object) -> None:
+        if not isinstance(key, dict):
+            raise AllureValidationError(
+                "key must be a dict with exactly one form: "
+                '{"tag": "TC-XXX"} or {"custom_field": "External ID", "value": "..."}'
+            )
+        has_tag = "tag" in key
+        has_cf = "custom_field" in key or "customField" in key
+        if has_tag == has_cf:
+            raise AllureValidationError(
+                'key must contain exactly one form: either {"tag": "..."} or {"custom_field": "...", "value": "..."}.'
+            )
+        if has_tag:
+            tag_val = key.get("tag")
+            if not isinstance(tag_val, str) or not tag_val.strip():
+                raise AllureValidationError("key.tag must be a non-empty string")
+            if len(key) != 1:
+                raise AllureValidationError("key with 'tag' must contain only the 'tag' entry")
+        else:
+            cf_name = key.get("custom_field", key.get("customField"))
+            cf_value = key.get("value")
+            if not isinstance(cf_name, str) or not cf_name.strip():
+                raise AllureValidationError("key.custom_field must be a non-empty string")
+            if not isinstance(cf_value, str) or not cf_value.strip():
+                raise AllureValidationError("key.value must be a non-empty string")
+            extra = set(key.keys()) - {"custom_field", "customField", "value"}
+            if extra:
+                raise AllureValidationError(
+                    f"key with custom_field must contain only custom_field and value; extra keys: {extra}"
+                )
+
+    async def _find_test_cases_by_external_key(self, key: dict[str, str]) -> list[int]:
+        """Search for cases carrying the external key via the existing AQL path."""
+        from src.utils.aql import quote_aql_string
+
+        if "tag" in key:
+            tag_val: str = key["tag"]
+            aql = f'tag = "{quote_aql_string(tag_val)}"'
+        else:
+            cf_name = key.get("custom_field", key.get("customField"))
+            cf_value = key.get("value")
+            if not isinstance(cf_name, str) or not isinstance(cf_value, str):
+                raise AllureValidationError("Invalid custom_field key: custom_field and value must be strings")
+            # Custom field AQL: cf["Field Name"] = "value"
+            aql = f'cf["{quote_aql_string(cf_name)}"] = "{quote_aql_string(cf_value)}"'
+
+        # Paginate to collect all matches for conflict detection
+        ids: list[int] = []
+        page = 0
+        while True:
+            result = await self._client.search_test_cases_aql(project_id=self._project_id, rql=aql, page=page, size=100)
+            rows = result.content or []
+            for row in rows:
+                row_id = getattr(row, "id", None)
+                if isinstance(row_id, int):
+                    ids.append(row_id)
+            if len(rows) < 100:
+                break
+            page += 1
+            if page > 50:
+                break
+        return ids
+
+    async def _find_possible_duplicates(self, name: str, existing_key: dict[str, str]) -> list[int]:
+        """Simple word-overlap heuristic for #516 possible_duplicate guard.
+
+        Searches for cases whose name shares significant word overlap with *name*
+        and do NOT carry the external key.
+        """
+        # Require name words of length >=3 to participate
+        words = [w.lower() for w in re.findall(r"[\w\-]+", name) if len(w) >= 3]
+        if len(words) < 2:
+            return []
+        # Search by first significant word to avoid broad pagination
+        primary = words[0]
+        try:
+            result = await self._client.list_test_cases(project_id=self._project_id, page=0, size=50, search=primary)
+        except Exception:
+            return []
+        rows = result.content or []
+        candidates: list[int] = []
+        name_words = set(words)
+        for row in rows:
+            row_name = getattr(row, "name", None) or ""
+            row_id = getattr(row, "id", None)
+            if not isinstance(row_id, int):
+                continue
+            row_words = {w.lower() for w in re.findall(r"[\w\-]+", row_name) if len(w) >= 3}
+            if not row_words:
+                continue
+            overlap = len(name_words & row_words)
+            # At least half of the words overlap (min 2 words)
+            threshold = max(2, len(name_words) // 2)
+            if overlap >= threshold:
+                # Check this candidate doesn't already carry the key
+                row_tags = [getattr(t, "name", None) for t in (getattr(row, "tags", None) or [])]
+                if "tag" in existing_key and existing_key["tag"] in row_tags:
+                    continue
+                candidates.append(row_id)
+        return candidates
+
+    def _build_test_case_url(self, base_url: str, project_id: int, test_case_id: object) -> str | None:
+        if not isinstance(test_case_id, int):
+            return None
+        try:
+            from src.utils.links import test_case_url
+
+            return test_case_url(base_url, project_id, test_case_id)
+        except Exception:
+            return None
+
+    def _collect_supplied_field_names(  # noqa: C901
+        self,
+        name: str | None = None,
+        description: str | None = None,
+        precondition: str | None = None,
+        expected_result: str | None = None,
+        steps: list[dict[str, object]] | None = None,
+        tags: list[str] | None = None,
+        custom_fields: dict[str, str | list[str]] | None = None,
+        links: list[dict[str, str]] | None = None,
+        status_id: int | None = None,
+        workflow_id: int | None = None,
+        test_layer_id: int | None = None,
+        test_layer_name: str | None = None,
+        automated: bool | None = None,
+        issues: list[str] | None = None,
+        attachments: list[dict[str, str]] | None = None,
+    ) -> list[str]:
+        fields: list[str] = []
+        if name is not None:
+            fields.append("name")
+        if description is not None:
+            fields.append("description")
+        if precondition is not None:
+            fields.append("precondition")
+        if expected_result is not None:
+            fields.append("expected_result")
+        if steps is not None:
+            fields.append("steps")
+        if tags is not None:
+            fields.append("tags")
+        if custom_fields is not None:
+            fields.append("custom_fields")
+        if links is not None:
+            fields.append("links")
+        if status_id is not None:
+            fields.append("status")
+        if workflow_id is not None:
+            fields.append("workflow")
+        if test_layer_id is not None or test_layer_name is not None:
+            fields.append("test_layer")
+        if automated is not None:
+            fields.append("automated")
+        if issues is not None:
+            fields.append("issues")
+        if attachments is not None:
+            fields.append("attachments")
+        return fields
+
+    def _compute_upsert_changed_fields(  # noqa: C901
+        self,
+        current_case: object,
+        current_scenario: TestCaseScenarioV2Dto | None,
+        current_custom_fields: dict[str, str | list[str]] | None,
+        desired_name: str | None,
+        desired_description: object,
+        desired_precondition: object,
+        desired_expected_result: object,
+        desired_steps: list[dict[str, object]] | None,
+        desired_tags: list[str] | None,
+        desired_custom_fields: dict[str, str | list[str]] | None,
+        desired_links: list[dict[str, str]] | None,
+        desired_status_id: int | None,
+        desired_workflow_id: int | None,
+        desired_test_layer_id: int | None,
+        desired_test_layer_name: str | None,
+        desired_automated: bool | None,
+        desired_attachments: list[dict[str, str]] | None = None,
+    ) -> list[str]:
+        """Compare only supplied fields (omitted/null = not compared) and return differing field names."""
+        changed: list[str] = []
+        # Scalar fields: None means omitted -> not compared; "" means explicit clear -> compare
+        if desired_name is not None and desired_name != getattr(current_case, "name", None):
+            changed.append("name")
+        if desired_description is not None:
+            current_desc = getattr(current_case, "description", None) or ""
+            desired_desc_norm = desired_description if isinstance(desired_description, str) else ""
+            if desired_desc_norm != (current_desc or ""):
+                changed.append("description")
+        if desired_precondition is not None:
+            current_pre = getattr(current_case, "precondition", None) or ""
+            desired_pre_norm = desired_precondition if isinstance(desired_precondition, str) else ""
+            if desired_pre_norm != (current_pre or ""):
+                changed.append("precondition")
+        if desired_expected_result is not None:
+            current_exp = getattr(current_case, "expected_result", None)
+            if current_exp is None:
+                current_exp = getattr(current_case, "expectedResult", None)
+            current_exp_norm = current_exp or ""
+            desired_exp_norm = desired_expected_result if isinstance(desired_expected_result, str) else ""
+            if desired_exp_norm != (current_exp_norm or ""):
+                changed.append("expected_result")
+        if desired_automated is not None:
+            if desired_automated != getattr(current_case, "automated", None):
+                changed.append("automated")
+        # Tags: compare sorted
+        if desired_tags is not None:
+            current_tags = sorted(
+                t.name for t in (getattr(current_case, "tags", None) or []) if getattr(t, "name", None)
+            )
+            if sorted(desired_tags) != current_tags:
+                changed.append("tags")
+        # Links: use normalize_links helper
+        if desired_links is not None:
+            current_links = normalize_links(getattr(current_case, "links", None) or [])
+            desired_links_norm = normalize_links(desired_links)
+            if desired_links_norm != current_links:
+                changed.append("links")
+        # Status / workflow: compare IDs
+        if desired_status_id is not None:
+            current_status_id = getattr(getattr(current_case, "status", None), "id", None)
+            if desired_status_id != current_status_id:
+                changed.append("status")
+        if desired_workflow_id is not None:
+            current_workflow_id = getattr(getattr(current_case, "workflow", None), "id", None)
+            if desired_workflow_id != current_workflow_id:
+                changed.append("workflow")
+        # Test layer: name resolution was validated; compare desired_test_layer_id when provided
+        if desired_test_layer_id is not None or desired_test_layer_name is not None:
+            current_layer_id = getattr(getattr(current_case, "test_layer", None), "id", None)
+            if current_layer_id is None:
+                current_layer_id = getattr(getattr(current_case, "testLayer", None), "id", None)
+            # For name-based desire, we already validated it resolves to some ID — mark as changed
+            # if IDs differ or if we can't compare IDs (name desire + different layer present)
+            if desired_test_layer_id is not None:
+                if desired_test_layer_id != current_layer_id:
+                    changed.append("test_layer")
+            else:
+                # desired_test_layer_name case — consider changed if current layer exists and name differs
+                # Simplest: mark changed; the write will be idempotent
+                current_layer_name = getattr(getattr(current_case, "test_layer", None), "name", None)
+                if current_layer_name is None:
+                    current_layer_name = getattr(getattr(current_case, "testLayer", None), "name", None)
+                if desired_test_layer_name != (current_layer_name or ""):
+                    changed.append("test_layer")
+        # Custom fields: compare normalized maps (only supplied field names)
+        if desired_custom_fields is not None and current_custom_fields is not None:
+            current_norm = self._normalize_custom_field_values_map(current_custom_fields, drop_empty=False)
+            desired_norm = self._normalize_custom_field_values_map(desired_custom_fields, drop_empty=False)
+            # Only compare keys that are in desired_custom_fields
+            diff_found = False
+            for k in desired_custom_fields.keys():
+                cv = current_norm.get(k)
+                dv = desired_norm.get(k)
+                # For custom fields, an empty list in desired_norm means explicit clear -> compare
+                if cv != dv:
+                    diff_found = True
+                    break
+            if diff_found:
+                changed.append("custom_fields")
+        elif desired_custom_fields is not None:
+            # No current CF snapshot (shouldn't happen in 1-match path with CF supplied, but be safe)
+            changed.append("custom_fields")
+        # Steps: compare via scenario signatures when supplied
+        if desired_steps is not None:
+            if current_scenario is not None:
+                desired_sigs, _ = self._desired_steps_signatures(desired_steps)
+                current_step_sigs, _ = self._scenario_change_signatures(current_scenario)
+                if desired_sigs != current_step_sigs:
+                    changed.append("steps")
+            else:
+                # No current scenario to compare — consider changed if steps non-empty
+                if desired_steps:
+                    changed.append("steps")
+        # Attachments: compare via attachment signatures when supplied
+        if desired_attachments is not None:
+            if current_scenario is not None:
+                _, current_attachment_sigs = self._scenario_change_signatures(current_scenario)
+                # Desired attachments have no server ids — compare by normalized payload
+                desired_attachment_sigs = [self._remove_scenario_ids(a) for a in desired_attachments]
+                if desired_attachment_sigs != current_attachment_sigs:
+                    changed.append("attachments")
+            elif desired_attachments:
+                changed.append("attachments")
+        return changed
+
+    def _desired_steps_signatures(self, desired_steps: list[dict[str, object]]) -> tuple[list[object], list[object]]:
+        """Build normalized signatures for the desired step list (same normalisation as scenario)."""
+        # Convert desired_steps to the same dict shape as _scenario_change_signatures would see
+        wrappers: list[dict[str, object]] = []
+        for step in desired_steps:
+            action = step.get("action", "")
+            expected = step.get("expected", "")
+            nested = step.get("steps")
+            d: dict[str, object] = {"type": "BodyStepDto", "body": action}
+            if expected:
+                d["expected_result"] = expected
+            if isinstance(nested, list) and nested:
+                child_sigs, _ = self._desired_steps_signatures(nested)
+                d["steps"] = child_sigs
+            wrappers.append(d)
+        # Normalize through _remove_scenario_ids for consistent comparison
+        normalized = [self._remove_scenario_ids(w) for w in wrappers]
+        return normalized, []
+
+    async def _apply_upsert_updates(  # noqa: C901
+        self,
+        test_case_id: int,
+        current_case: object,
+        changed_fields: list[str],
+        desired_name: str | None,
+        desired_description: str | None,
+        desired_precondition: str | None,
+        desired_expected_result: str | None,
+        desired_steps: list[dict[str, object]] | None,
+        desired_tags: list[str] | None,
+        desired_custom_fields: dict[str, str | list[str]] | None,
+        desired_allow_new_values: bool | None,
+        desired_links: list[dict[str, str]] | None,
+        desired_status_id: int | None,
+        desired_workflow_id: int | None,
+        desired_test_layer_id: int | None,
+        desired_test_layer_name: str | None,
+        desired_automated: bool | None,
+        desired_issues: list[str] | None,
+        desired_integration_id: int | None,
+        desired_integration_name: str | None,
+        desired_attachments: list[dict[str, str]] | None,
+    ) -> tuple[dict[str, object], object]:
+        """Build a TestCaseUpdate for only the changed fields and apply it."""
+        update_kwargs: dict[str, object] = {}
+        if "name" in changed_fields and desired_name is not None:
+            update_kwargs["name"] = desired_name
+        if "description" in changed_fields and desired_description is not None:
+            update_kwargs["description"] = desired_description
+        if "precondition" in changed_fields and desired_precondition is not None:
+            update_kwargs["precondition"] = desired_precondition
+        if "expected_result" in changed_fields and desired_expected_result is not None:
+            update_kwargs["expected_result"] = desired_expected_result
+        if "automated" in changed_fields and desired_automated is not None:
+            update_kwargs["automated"] = desired_automated
+        if "tags" in changed_fields and desired_tags is not None:
+            update_kwargs["tags"] = desired_tags
+        if "links" in changed_fields and desired_links is not None:
+            update_kwargs["links"] = desired_links
+        if "status" in changed_fields and desired_status_id is not None:
+            update_kwargs["status_id"] = desired_status_id
+        if "workflow" in changed_fields and desired_workflow_id is not None:
+            update_kwargs["workflow_id"] = desired_workflow_id
+        if "test_layer" in changed_fields:
+            if desired_test_layer_id is not None:
+                update_kwargs["test_layer_id"] = desired_test_layer_id
+            if desired_test_layer_name is not None:
+                update_kwargs["test_layer_name"] = desired_test_layer_name
+        if "custom_fields" in changed_fields and desired_custom_fields is not None:
+            update_kwargs["custom_fields"] = desired_custom_fields
+            if desired_allow_new_values is not None:
+                update_kwargs["allow_new_values"] = desired_allow_new_values
+        if "steps" in changed_fields and desired_steps is not None:
+            update_kwargs["steps"] = desired_steps
+        if "attachments" in changed_fields and desired_attachments is not None:
+            update_kwargs["attachments"] = desired_attachments
+        # Issues are handled separately by add_issues_to_test_case (append-only)
+        # but we include them via TestCaseUpdate.issues for the existing update_test_case path
+        if desired_issues is not None and "issues" in changed_fields:
+            update_kwargs["issues"] = desired_issues
+            if desired_integration_id is not None:
+                update_kwargs["integration_id"] = desired_integration_id
+            if desired_integration_name is not None:
+                update_kwargs["integration_name"] = desired_integration_name
+
+        update_data = TestCaseUpdate(**update_kwargs)  # type: ignore[arg-type]
+        await self.update_test_case(test_case_id, update_data)
+        return update_kwargs, current_case

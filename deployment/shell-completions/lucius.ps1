@@ -63,7 +63,7 @@ Register-ArgumentCompleter -Native -CommandName lucius -ScriptBlock {
         "integration" = @("list")
         "launch" = @("add-test-result-attachment", "add_test_result_attachment", "close", "create", "delete", "get", "list", "list-test-results", "list_test_results", "reopen", "rerun-test-results-manually", "rerun_test_results_manually", "start-manual-test-session", "start_manual_test_session", "submit-manual-test-results", "submit_manual_test_results")
         "shared_step" = @("create", "delete", "delete-archived", "delete_archived", "link-test-case", "link_test_case", "list", "unlink-test-case", "unlink_test_case", "update")
-        "test_case" = @("create", "delete", "delete-archived", "delete_archived", "get", "get-custom-fields", "get-many", "get_custom_fields", "get_many", "list", "search", "update")
+        "test_case" = @("create", "delete", "delete-archived", "delete_archived", "get", "get-custom-fields", "get-many", "get_custom_fields", "get_many", "list", "search", "update", "upsert")
         "test_layer" = @("create", "delete", "list", "update")
         "test_layer_schema" = @("create", "delete", "list", "update")
         "test_plan" = @("create", "delete", "list", "manage-content", "manage_content", "run", "update")

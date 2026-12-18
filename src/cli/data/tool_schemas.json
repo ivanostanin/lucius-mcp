@@ -3586,5 +3586,305 @@
       ]
     },
     "example_command": "lucius test_plan update --args '{\"plan_id\": 123}'"
+  },
+  "upsert_test_case": {
+    "name": "upsert_test_case",
+    "entity": "test_case",
+    "action": "upsert",
+    "description": "Idempotent upsert of a test case by external key (tag or custom field).\n\nExactly one key form is required: {tag} OR {custom_field + value}. The tool searches\nfor cases carrying that key and behaves as:\n\n- 0 matches \u2192 create with the supplied fields (or report skipped_possible_duplicate\n  when a name-similar case without the key exists and on_possible_duplicate=skip).\n- 1 match \u2192 minimal-diff update: only fields whose normalized values differ are written;\n  steps are replaced only when their signatures differ; omitted/null fields are preserved.\n- >1 matches \u2192 conflict with ids, never writes.\n\nField-omission rule: omit a field or pass null to leave it alone (preserved, not compared);\npass \"\" or [] to explicitly clear it (compared, and patched if different). This applies to\nboth the create and update paths so hand-edits in description/precondition/steps are safe.\n\nBy default this is a preview (confirm=false): no writes, returns action/id/changed_fields.\nSet confirm=true to execute the write.\n\nArgs:\n    key: External key \u2014 {\"tag\": \"TC-XXX\"} or {\"custom_field\": \"External ID\", \"value\": \"...\"}.\n    name: Desired name.\n    description: Desired description.\n    precondition: Desired precondition.\n    expected_result: Desired expected result.\n    steps: Desired steps.\n    tags: Desired tags.\n    custom_fields: Desired custom field values.\n    allow_new_values: If True, allow values not in allowed list.\n    test_layer_id: Desired test layer ID.\n    test_layer_name: Desired test layer name.\n    status_id: Desired status ID.\n    workflow_id: Desired workflow ID.\n    links: Desired external links.\n    issues: Issue keys to link.\n    integration_id: Integration ID for issue links.\n    integration_name: Integration name for issue links.\n    attachments: Attachments.\n    automated: Whether automated.\n    on_possible_duplicate: How to handle name-similar case without key (\"skip\" or \"create\").\n    confirm: Must be True to write. Default False = preview.\n    project_id: Optional override for default project.\n    output_format: Output format.\n\nReturns:\n    Structured upsert result with action, id/ids, changed_fields, name, url.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "External key to match on \u2014 exactly one form required. Tag: {\"tag\": \"TC-LOGIN-01\"} or Custom field: {\"custom_field\": \"External ID\", \"value\": \"EXT-123\"}"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired test case name.",
+          "default": null
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired description.",
+          "default": null
+        },
+        "precondition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired precondition.",
+          "default": null
+        },
+        "expected_result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired expected result.",
+          "default": null
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired steps. Each step: {'action': '...', 'expected': '...', optional 'attachments', 'steps'}. Omit to preserve existing steps; pass [] to clear all steps.",
+          "default": null
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired tags. Omit to preserve; pass [] to clear all tags. Must include the external tag when matching by tag.",
+          "default": null
+        },
+        "custom_fields": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired custom field values (Name -> Value(s)). Omit to preserve; empty handling: key mapped to '' or '[]' clears that field.",
+          "default": null
+        },
+        "allow_new_values": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "If True, allow custom field values not in the allowed list. By default unknown values are refused.",
+          "default": null
+        },
+        "test_layer_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired test layer ID (use list_test_layers to find IDs).",
+          "default": null
+        },
+        "test_layer_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired test layer name (exact case-sensitive match). Mutually exclusive with test_layer_id.",
+          "default": null
+        },
+        "status_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired status ID.",
+          "default": null
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired workflow ID.",
+          "default": null
+        },
+        "links": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Desired external links. Each dict has 'name', 'url', optional 'type'. Omit to preserve.",
+          "default": null
+        },
+        "issues": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Issue keys to link (e.g. ['PROJ-123']). Append-only; omit to leave issue links unchanged.",
+          "default": null
+        },
+        "integration_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional integration ID for issue linking.",
+          "default": null
+        },
+        "integration_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional integration name for issue linking.",
+          "default": null
+        },
+        "attachments": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Attachments for the test case.",
+          "default": null
+        },
+        "automated": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the test case is automated.",
+          "default": null
+        },
+        "on_possible_duplicate": {
+          "enum": [
+            "skip",
+            "create"
+          ],
+          "type": "string",
+          "description": "When 0 key matches but a name-similar case without the key exists (possible duplicate), 'skip' (default) refuses with skipped_possible_duplicate, 'create' creates anyway.",
+          "default": "skip"
+        },
+        "confirm": {
+          "type": "boolean",
+          "description": "Must be True to execute the write (create or update). When False (default) this is a preview/dry-run: no writes are performed, the action indicates what would happen, with changed_fields and id/ids.",
+          "default": false
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional override for the default Project ID.",
+          "default": null
+        }
+      },
+      "required": [
+        "key"
+      ]
+    },
+    "example_command": "lucius test_case upsert --args '{\"key\": {}}'"
   }
 }

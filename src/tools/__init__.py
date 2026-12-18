@@ -72,6 +72,7 @@ from src.tools.test_layers import (
 from src.tools.unlink_shared_step import unlink_shared_step
 from src.tools.update_custom_field_value import update_custom_field_value
 from src.tools.update_test_case import update_test_case
+from src.tools.upsert_test_case import upsert_test_case
 
 __all__ = [
     "add_test_result_attachment",
@@ -145,6 +146,7 @@ __all__ = [
     "update_test_layer_schema",
     "update_test_plan",
     "upload_test_results",
+    "upsert_test_case",
 ]
 
 ToolFn = Callable[..., Awaitable[ToolOutput]]
@@ -153,6 +155,7 @@ all_tools: list[ToolFn] = [
     create_test_case,
     get_bulk_test_case_details,
     get_test_case_details,
+    upsert_test_case,
     update_test_case,
     delete_test_case,
     delete_archived_test_cases,

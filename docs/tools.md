@@ -24,6 +24,7 @@ continue to return the human-readable text.
 | `get_test_case_details`       | Retrieve complete details and attachment preparation references; call `prepare_attachment_download`, then HTTP GET the returned Lucius URL. Nested steps are returned down to `depth` (2 by default). | `test_case_id`, `depth`         |
 | `get_bulk_test_case_details`  | Bulk read of full test case details. Accepts either `test_case_ids` (max 100) or an `aql`/`query` + `page`/`size` selector (exactly one). Returns `items` + per-item `errors` (not batch failure), bounded semaphore. `fields` defaults to minimal diff set `[name, tags, precondition, expected_result, steps, custom_fields]` (id always included); unknown fields rejected. `depth` applies only when `steps` is requested. | `test_case_ids` or `aql`/`query`+`page`/`size`, `fields`, `depth` |
 | `get_test_case_custom_fields` | Retrieve only custom field values for a test case.          | `test_case_id`                  |
+| `upsert_test_case`            | Idempotent upsert keyed on `{tag}` or `{custom_field + value}`. 0 matches → create; 1 match → minimal-diff update (steps only when signatures differ); >1 → conflict. `confirm=false` (default) is preview/dry-run; `confirm=true` writes. Field-omission: omitted/null = leave alone, ""/[] = clear. `on_possible_duplicate: skip` (default) prevents twins. | `key` (`tag` or `custom_field`+`value`), desired state, `confirm`, `on_possible_duplicate` |
 
 ## ⚙️ Automation Generation
 
