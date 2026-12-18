@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.18.0] - 2026-12-18
+
+### Added
+- `upsert_test_case` tool for idempotent create-or-update of test cases by external key (#547).
+- `get_bulk_test_case_details` tool for bulk reading full test case details with concurrency control (#544).
+- `create_test_case` now accepts `precondition`, `expected_result`, and `links` to set case-level expected results and links at creation time (#541).
+- Targeted archived test case and shared step deletion with preview mode via `delete_archived_test_cases` (#529).
+
+### Changed
+- PR checks now include stacked-branch validation for dependent feature branches (#548).
+
+### Fixed
+- `get_test_case_details` now returns `expected_result` and all audited writable fields (`automated`, `test_layer`, `workflow`, `links`, `issues`) so every field written by `update_test_case` is readable back (#542).
+- `upload_test_results` preserves result tags and links, honors the `manual` flag, and rejects unsupported fields before creating results (#533).
+- `update_test_case` now reports persisted changes rather than requested values in its output (#534).
+- `upload_test_results` uses the linked test case name when result `name`/`full_name` is omitted and `get_test_result` enriches `test_case.name` when the API returns null (#535).
+- Prevent null step fields from being saved as the string "None" when updating test case steps (#536).
+- Restore the original scenario when partial step recreation fails during `update_test_case` (#537).
+- Paginate custom field and custom field value lookups to handle projects with many custom fields (#538).
+- Validate unknown custom field values and handle failed custom field fetches gracefully (#539).
+- Validate all inputs before writing issue links to avoid half-applied link state in `update_test_case` (#540).
+- Validate steps in `update_test_case` and create nested steps correctly in `create_test_case` (#530).
+
 ## [v0.17.9] - 2026-12-14
 
 ### Changed
@@ -534,7 +557,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.9...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.0...HEAD
+[v0.18.0]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.9...v0.18.0
 [v0.17.9]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.8...v0.17.9
 [v0.17.8]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.7...v0.17.8
 [v0.17.7]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.6...v0.17.7

@@ -1199,7 +1199,7 @@ wheels = [
 
 [[package]]
 name = "lucius-mcp"
-version = "0.17.9"
+version = "0.18.0"
 source = { editable = "." }
 dependencies = [
     { name = "authlib" },
