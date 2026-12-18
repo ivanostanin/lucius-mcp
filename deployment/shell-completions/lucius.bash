@@ -57,7 +57,7 @@ _lucius_completion() {
                 return 0
                 ;;
             tc|test_case|test_cases)
-                COMPREPLY=($(compgen -W "create delete delete-archived delete_archived get get-custom-fields get_custom_fields list search update" -- "$cur"))
+                COMPREPLY=($(compgen -W "create delete delete-archived delete_archived get get-custom-fields get-many get_custom_fields get_many list search update" -- "$cur"))
                 return 0
                 ;;
             test_layer|test_layers|tl)

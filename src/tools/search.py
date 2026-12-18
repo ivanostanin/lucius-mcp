@@ -6,7 +6,12 @@ from src.client import AllureClient, AllureValidationError
 from src.client.generated.models.shared_step_step_dto import SharedStepStepDto
 from src.services.search_service import SearchQueryParser, SearchService, TestCaseDetails, TestCaseListResult
 from src.tools.output_contract import DEFAULT_OUTPUT_FORMAT, OutputFormat, ToolOutput, render_output
-from src.tools.output_schemas import SearchTestCasesOutput, TestCaseDetailsOutput, output_fields
+from src.tools.output_schemas import (
+    BulkTestCaseDetailsOutput,
+    SearchTestCasesOutput,
+    TestCaseDetailsOutput,
+    output_fields,
+)
 from src.utils.links import shared_step_url, test_case_url
 
 DEFAULT_STEP_DEPTH = 2
@@ -271,6 +276,171 @@ async def get_test_case_details(
         ),
         output_format=output_format,
     )
+
+
+@output_fields(
+    "total",
+    "succeeded",
+    "failed",
+    "items",
+    "errors",
+    "page",
+    "size",
+    "total_pages",
+    "query",
+    model=BulkTestCaseDetailsOutput,
+)
+async def get_bulk_test_case_details(  # noqa: C901
+    test_case_ids: Annotated[
+        list[int] | None,
+        Field(
+            description=(
+                "List of test case IDs to fetch (max 100). Exactly one of test_case_ids or aql/query must be provided."
+            )
+        ),
+    ] = None,
+    aql: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Raw AQL selector. Exactly one of test_case_ids or aql/query "
+                "must be provided. Use with page/size for paging."
+            )
+        ),
+    ] = None,
+    query: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Simple query selector (name/tag). Exactly one of test_case_ids "
+                "or aql/query must be provided. Ignored when aql is provided."
+            )
+        ),
+    ] = None,
+    page: Annotated[int, Field(description="Zero-based page index for AQL selector.", ge=0)] = 0,
+    size: Annotated[int, Field(description="Page size for AQL selector (max 100).", ge=1, le=100)] = 20,
+    fields: Annotated[
+        list[str] | None,
+        Field(
+            description=(
+                "Projection: top-level field names to include. Defaults to minimal "
+                "diff set [name, tags, precondition, expected_result, steps, "
+                "custom_fields]. id is always included. Unknown names rejected."
+            ),
+        ),
+    ] = None,
+    depth: Annotated[
+        int,
+        Field(
+            ge=1,
+            description=(
+                "Levels of steps to return when steps is included in fields "
+                "(default 2). Ignored when steps not requested."
+            ),
+        ),
+    ] = DEFAULT_STEP_DEPTH,
+    project_id: Annotated[int | None, Field(description="Allure TestOps project ID.")] = None,
+    output_format: Annotated[OutputFormat | None, Field(description="Output format: 'json' (default) or 'plain'.")] = (
+        DEFAULT_OUTPUT_FORMAT
+    ),
+) -> ToolOutput:
+    """Get full details for many test cases in one call.
+
+    Accepts either an explicit list of test case IDs or an AQL/query + paging selector
+    that resolves IDs via the existing search path and then fetches details concurrently.
+    Exactly one selector must be supplied. Results are fetched with a bounded semaphore;
+    per-item failures do not fail the whole batch (see errors array). Field projection
+    keeps payload bounded; by default the minimal diff set (name, tags, precondition,
+    expected_result, steps, custom_fields) is returned (id always included). Use fields
+    to request only what you compare. Depth applies only when steps is included.
+
+    Args:
+        test_case_ids: List of test case IDs (max 100). Exactly one of this or aql/query.
+        aql: Raw AQL filter for selector mode (e.g. 'tag="smoke"'). Exactly one selector.
+        query: Simple name/tag query for selector mode. Ignored when aql is set.
+        page: Zero-based page index for selector mode.
+        size: Page size for selector mode (max 100).
+        fields: Projection allowlist. Defaults to minimal diff set. Unknown fields rejected.
+        depth: Levels of steps when steps is requested.
+        project_id: Optional override for the default Project ID.
+        output_format: Output format: 'json' (default) or 'plain'.
+
+    Returns:
+        Bulk envelope with successes and per-item errors, plus URLs.
+    """
+    async with AllureClient.from_env(project=project_id) as client:
+        service = SearchService(client=client)
+        result = await service.get_bulk_test_case_details(
+            test_case_ids=test_case_ids,
+            aql=aql,
+            query=query,
+            page=page,
+            size=size,
+            fields=fields,
+            depth=depth,
+        )
+        base_url = client.get_base_url()
+        resolved_project_id = client.get_project()
+
+    # Serialize with projection: only requested fields (id always present)
+    effective_fields = set(result.fields)
+    items_payload: list[dict[str, object]] = []
+    for details in result.items:
+        full = _serialize_test_case_details(
+            details,
+            base_url=base_url,
+            project_id=resolved_project_id,
+            owner_test_case_id=getattr(details.test_case, "id", None)
+            if isinstance(getattr(details.test_case, "id", None), int)
+            else None,
+            depth=depth if "steps" in effective_fields else None,
+        )
+        filtered = {k: v for k, v in full.items() if k in effective_fields}
+        if "id" not in filtered and "id" in full:
+            filtered["id"] = full["id"]
+        items_payload.append(filtered)
+
+    errors_payload = [
+        {"test_case_id": e.test_case_id, "code": e.code, "message": e.message, "index": e.index} for e in result.errors
+    ]
+
+    json_payload: dict[str, object] = {
+        "total": result.total,
+        "succeeded": result.succeeded,
+        "failed": result.failed,
+        "items": items_payload,
+        "errors": errors_payload,
+    }
+    if result.page is not None:
+        json_payload["page"] = result.page
+    if result.size is not None:
+        json_payload["size"] = result.size
+    if result.total_pages is not None:
+        json_payload["total_pages"] = result.total_pages
+    if result.query is not None:
+        json_payload["query"] = result.query
+
+    # Plain rendering: compact per-case summary
+    plain_lines: list[str] = [f"Bulk fetched {result.succeeded} of {result.total} test cases; {result.failed} failed."]
+    if result.query is not None:
+        plain_lines.append(f"Selector query: {result.query} (page {result.page} size {result.size})")
+    for item in result.items:
+        plain_lines.append(
+            _format_test_case_details(
+                item,
+                base_url=base_url,
+                project_id=resolved_project_id,
+                depth=depth if "steps" in effective_fields else None,
+            )
+        )
+        plain_lines.append("---")
+    if result.errors:
+        plain_lines.append("Errors:")
+        for err in result.errors:
+            plain_lines.append(f"  - ID {err.test_case_id} (index {err.index}): [{err.code}] {err.message}")
+    plain = "\n".join(plain_lines)
+
+    return render_output(plain=plain, json_payload=json_payload, output_format=output_format)
 
 
 def _format_test_case_list(result: TestCaseListResult, *, base_url: str = "", project_id: int = 0) -> str:

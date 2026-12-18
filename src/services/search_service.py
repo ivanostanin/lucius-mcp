@@ -1,3 +1,4 @@
+import asyncio
 import re
 from dataclasses import dataclass, field
 from typing import Literal
@@ -8,6 +9,51 @@ from src.utils.aql import normalize_aql
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# Dedicated constants for bulk read (do not reuse launch upload constants).
+MAX_BULK_TEST_CASE_DETAILS_BATCH_SIZE = 100
+MAX_BULK_TEST_CASE_DETAILS_CONCURRENCY = 5
+
+DEFAULT_BULK_TEST_CASE_DETAILS_FIELDS: list[str] = [
+    "name",
+    "tags",
+    "precondition",
+    "expected_result",
+    "steps",
+    "custom_fields",
+]
+
+ALLOWED_BULK_TEST_CASE_DETAILS_FIELDS: frozenset[str] = frozenset(
+    {
+        "id",
+        "name",
+        "status",
+        "description",
+        "precondition",
+        "expected_result",
+        "automated",
+        "test_layer",
+        "workflow",
+        "links",
+        "issues",
+        "tags",
+        "custom_fields",
+        "attachments",
+        "steps",
+        "steps_source",
+        "url",
+    }
+)
+
+
+@dataclass
+class BulkItemError:
+    """Per-item error for bulk fetch."""
+
+    test_case_id: int
+    code: str
+    message: str
+    index: int = 0
 
 
 @dataclass
@@ -30,6 +76,26 @@ class TestCaseDetails:
     attachments: tuple[object, ...] = field(default_factory=tuple)
     # "last_result": the test case has no scenario of its own and the steps are those of its latest result.
     steps_source: Literal["scenario", "last_result"] = "scenario"
+
+
+@dataclass
+class BulkTestCaseDetailsResult:
+    """Structured result for bulk test case details."""
+
+    total: int
+    succeeded: int
+    failed: int
+    items: list[TestCaseDetails]
+    errors: list[BulkItemError]
+    # Effective projection used.
+    fields: list[str]
+    depth: int | None = 2
+    # Pagination when AQL selector was used.
+    page: int | None = None
+    size: int | None = None
+    total_pages: int | None = None
+    search_total: int | None = None
+    query: str | None = None
 
 
 @dataclass
@@ -260,6 +326,172 @@ class SearchService:
             page=response.number or 0,
             size=response.size or 0,
             total_pages=response.total_pages or 0,
+        )
+
+    async def get_bulk_test_case_details(  # noqa: C901
+        self,
+        test_case_ids: list[int] | None = None,
+        aql: str | None = None,
+        query: str | None = None,
+        page: int = 0,
+        size: int = 20,
+        fields: list[str] | None = None,
+        depth: int = 2,
+    ) -> BulkTestCaseDetailsResult:
+        """Bulk fetch of full test case details via concurrent semaphore-bounded reads.
+
+        Exactly one selector must be supplied: either `test_case_ids` or the AQL selector
+        (`aql`/`query` + `page`/`size`). Returns per-item successes and errors.
+
+        Projection: `fields` defaults to the minimal diff set when omitted. Unknown fields
+        are rejected locally. `depth` applies only when `steps` is in the effective fields.
+        """
+        # ---- Exactly-one selector validation (before any upstream call) ----
+        has_ids = test_case_ids is not None
+        has_aql = aql is not None or query is not None
+        if has_ids == has_aql:
+            raise AllureValidationError(
+                "Exactly one selector must be provided: either 'test_case_ids' or 'aql'/'query' (with page/size). "
+                "Supplying neither or both is not allowed."
+            )
+
+        # ---- Fields validation / defaulting ----
+        if fields is None:
+            effective_fields = list(DEFAULT_BULK_TEST_CASE_DETAILS_FIELDS)
+        else:
+            if not isinstance(fields, list):
+                raise AllureValidationError("'fields' must be a list of field names")
+            effective_fields = []
+            for f in fields:
+                if not isinstance(f, str):
+                    raise AllureValidationError(f"Invalid field name: {f!r} — field names must be strings")
+                if f not in ALLOWED_BULK_TEST_CASE_DETAILS_FIELDS:
+                    allowed = ", ".join(sorted(ALLOWED_BULK_TEST_CASE_DETAILS_FIELDS))
+                    raise AllureValidationError(f"Unknown field '{f}'. Allowed fields: {allowed}")
+                if f not in effective_fields:
+                    effective_fields.append(f)
+        # id is always included (correlation key)
+        if "id" not in effective_fields:
+            effective_fields = ["id", *effective_fields]
+
+        # depth validation
+        if not isinstance(depth, int) or depth < 1:
+            raise AllureValidationError("depth must be a positive integer")
+
+        # ---- Resolve IDs via selector ----
+        search_total: int | None = None
+        total_pages: int | None = None
+        resolved_query: str | None = None
+        effective_page = page
+        effective_size = size
+
+        if has_ids:
+            # Validate IDs
+            if test_case_ids is None:
+                raise AllureValidationError("test_case_ids must be provided")
+            if not isinstance(test_case_ids, list) or not test_case_ids:
+                raise AllureValidationError("test_case_ids must be a non-empty list of positive integers")
+            for cid in test_case_ids:
+                if not isinstance(cid, int) or cid <= 0:
+                    raise AllureValidationError(f"Invalid test case ID: {cid!r} — all IDs must be positive integers")
+            # Deduplicate preserving order
+            seen: set[int] = set()
+            deduped: list[int] = []
+            for cid in test_case_ids:
+                if cid not in seen:
+                    seen.add(cid)
+                    deduped.append(cid)
+            resolved_ids = deduped
+            if len(resolved_ids) > MAX_BULK_TEST_CASE_DETAILS_BATCH_SIZE:
+                raise AllureValidationError(
+                    f"test_case_ids must contain at most {MAX_BULK_TEST_CASE_DETAILS_BATCH_SIZE} items "
+                    f"(got {len(resolved_ids)})"
+                )
+        else:
+            # AQL selector — reuse existing search path (includes its own validation)
+            self._validate_project_id(self._project_id)
+            self._validate_pagination(page, size)
+            # Delegate to search_test_cases for AQL validation and resolution
+            search_result = await self.search_test_cases(query=query, aql=aql, page=page, size=size)
+            resolved_ids = []
+            seen = set()
+            for tc in search_result.items:
+                tc_id = getattr(tc, "id", None)
+                if isinstance(tc_id, int) and tc_id not in seen:
+                    seen.add(tc_id)
+                    resolved_ids.append(tc_id)
+            if len(resolved_ids) > MAX_BULK_TEST_CASE_DETAILS_BATCH_SIZE:
+                raise AllureValidationError(
+                    f"Resolved page must contain at most {MAX_BULK_TEST_CASE_DETAILS_BATCH_SIZE} items "
+                    f"(got {len(resolved_ids)})"
+                )
+            search_total = search_result.total
+            total_pages = search_result.total_pages
+            effective_page = search_result.page
+            effective_size = search_result.size
+            resolved_query = aql if aql is not None else query
+
+        total = len(resolved_ids)
+        if total == 0:
+            return BulkTestCaseDetailsResult(
+                total=0,
+                succeeded=0,
+                failed=0,
+                items=[],
+                errors=[],
+                fields=effective_fields,
+                depth=depth,
+                page=effective_page if has_aql else None,
+                size=effective_size if has_aql else None,
+                total_pages=total_pages,
+                search_total=search_total,
+                query=resolved_query,
+            )
+
+        # ---- Bounded concurrent fan-out ----
+        semaphore = asyncio.Semaphore(MAX_BULK_TEST_CASE_DETAILS_CONCURRENCY)
+
+        async def fetch_one(idx: int, cid: int) -> TestCaseDetails:
+            async with semaphore:
+                return await self.get_test_case_details(cid)
+
+        outcomes = await asyncio.gather(
+            *(fetch_one(i, cid) for i, cid in enumerate(resolved_ids)),
+            return_exceptions=True,
+        )
+
+        items: list[TestCaseDetails] = []
+        errors: list[BulkItemError] = []
+        for idx, outcome in enumerate(outcomes):
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
+            if isinstance(outcome, BaseException):
+                if isinstance(outcome, (TestCaseNotFoundError, AllureNotFoundError)):
+                    code = "not_found"
+                elif isinstance(outcome, AllureValidationError):
+                    code = "validation_error"
+                elif isinstance(outcome, AllureAPIError):
+                    code = "unavailable"
+                else:
+                    code = "unavailable"
+                msg = str(outcome) or type(outcome).__name__
+                errors.append(BulkItemError(test_case_id=resolved_ids[idx], code=code, message=msg, index=idx))
+            else:
+                items.append(outcome)
+
+        return BulkTestCaseDetailsResult(
+            total=total,
+            succeeded=len(items),
+            failed=len(errors),
+            items=items,
+            errors=errors,
+            fields=effective_fields,
+            depth=depth,
+            page=effective_page if has_aql else None,
+            size=effective_size if has_aql else None,
+            total_pages=total_pages,
+            search_total=search_total,
+            query=resolved_query,
         )
 
     def _validate_project_id(self, project_id: int) -> None:

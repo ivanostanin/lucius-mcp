@@ -51,7 +51,7 @@ from src.tools.plans import (
     update_test_plan,
 )
 from src.tools.projects import get_project
-from src.tools.search import get_test_case_details, list_test_cases, search_test_cases
+from src.tools.search import get_bulk_test_case_details, get_test_case_details, list_test_cases, search_test_cases
 from src.tools.shared_steps import create_shared_step, delete_shared_step, list_shared_steps, update_shared_step
 from src.tools.test_code import generate_test_code
 from src.tools.test_layers import (
@@ -102,6 +102,7 @@ __all__ = [
     "delete_test_suite",
     "delete_unused_custom_fields",
     "generate_test_code",
+    "get_bulk_test_case_details",
     "get_custom_fields",
     "get_defect",
     "get_launch",
@@ -150,6 +151,7 @@ ToolFn = Callable[..., Awaitable[ToolOutput]]
 
 all_tools: list[ToolFn] = [
     create_test_case,
+    get_bulk_test_case_details,
     get_test_case_details,
     update_test_case,
     delete_test_case,

@@ -48,7 +48,7 @@
     },
     {
       "name": "delete_archived_test_cases",
-      "description": "⚠️ Permanently delete archived test cases."
+      "description": "\u26a0\ufe0f Permanently delete archived test cases."
     },
     {
       "name": "link_shared_step",
@@ -69,6 +69,10 @@
     {
       "name": "get_test_case_details",
       "description": "Read test-case attachment references. Call prepare_attachment_download, then HTTP GET the returned Lucius URL."
+    },
+    {
+      "name": "get_bulk_test_case_details",
+      "description": "Get full details for many test cases in one call."
     },
     {
       "name": "get_test_case_custom_fields",
@@ -96,7 +100,7 @@
     },
     {
       "name": "delete_archived_shared_steps",
-      "description": "⚠️ Permanently delete archived shared steps."
+      "description": "\u26a0\ufe0f Permanently delete archived shared steps."
     },
     {
       "name": "get_custom_fields",
@@ -120,7 +124,7 @@
     },
     {
       "name": "delete_unused_custom_fields",
-      "description": "⚠️ Delete custom fields unused by any test case in the project."
+      "description": "\u26a0\ufe0f Delete custom fields unused by any test case in the project."
     },
     {
       "name": "list_test_layers",
@@ -276,7 +280,7 @@
     },
     {
       "name": "delete_defect",
-      "description": "⚠️ Permanently delete a defect and its matchers."
+      "description": "\u26a0\ufe0f Permanently delete a defect and its matchers."
     },
     {
       "name": "list_defects",
@@ -304,7 +308,7 @@
     },
     {
       "name": "delete_defect_matcher",
-      "description": "⚠️ Permanently delete a defect matcher."
+      "description": "\u26a0\ufe0f Permanently delete a defect matcher."
     },
     {
       "name": "list_defect_matchers",

@@ -1303,6 +1303,100 @@
     },
     "example_command": "lucius custom_field delete_unused --args '{}'"
   },
+  "get_bulk_test_case_details": {
+    "name": "get_bulk_test_case_details",
+    "entity": "test_case",
+    "action": "get_many",
+    "description": "Get full details for many test cases in one call.\n\nAccepts either an explicit list of test case IDs or an AQL/query + paging selector\nthat resolves IDs via the existing search path and then fetches details concurrently.\nExactly one selector must be supplied. Results are fetched with a bounded semaphore;\nper-item failures do not fail the whole batch (see errors array). Field projection\nkeeps payload bounded; by default the minimal diff set (name, tags, precondition,\nexpected_result, steps, custom_fields) is returned (id always included). Use fields\nto request only what you compare. Depth applies only when steps is included.\n\nArgs:\n    test_case_ids: List of test case IDs (max 100). Exactly one of this or aql/query.\n    aql: Raw AQL filter for selector mode (e.g. 'tag=\"smoke\"'). Exactly one selector.\n    query: Simple name/tag query for selector mode. Ignored when aql is set.\n    page: Zero-based page index for selector mode.\n    size: Page size for selector mode (max 100).\n    fields: Projection allowlist. Defaults to minimal diff set. Unknown fields rejected.\n    depth: Levels of steps when steps is requested.\n    project_id: Optional override for the default Project ID.\n    output_format: Output format: 'json' (default) or 'plain'.\n\nReturns:\n    Bulk envelope with successes and per-item errors, plus URLs.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "test_case_ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "List of test case IDs to fetch (max 100). Exactly one of test_case_ids or aql/query must be provided.",
+          "default": null
+        },
+        "aql": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Raw AQL selector. Exactly one of test_case_ids or aql/query must be provided. Use with page/size for paging.",
+          "default": null
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Simple query selector (name/tag). Exactly one of test_case_ids or aql/query must be provided. Ignored when aql is provided.",
+          "default": null
+        },
+        "page": {
+          "type": "integer",
+          "description": "Zero-based page index for AQL selector.",
+          "default": 0
+        },
+        "size": {
+          "type": "integer",
+          "description": "Page size for AQL selector (max 100).",
+          "default": 20
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Projection: top-level field names to include. Defaults to minimal diff set [name, tags, precondition, expected_result, steps, custom_fields]. id is always included. Unknown names rejected.",
+          "default": null
+        },
+        "depth": {
+          "type": "integer",
+          "description": "Levels of steps to return when steps is included in fields (default 2). Ignored when steps not requested.",
+          "default": 2
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Allure TestOps project ID.",
+          "default": null
+        }
+      }
+    },
+    "example_command": "lucius test_case get_many --args '{}'"
+  },
   "get_custom_fields": {
     "name": "get_custom_fields",
     "entity": "custom_field",
