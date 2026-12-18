@@ -2012,6 +2012,436 @@
       }
     },
     {
+      "name": "upsert_test_case",
+      "title": "Upsert Test Case",
+      "description": "Idempotent upsert of a test case by external key (tag or custom field).\n\nExactly one key form is required: {tag} OR {custom_field + value}. The tool searches\nfor cases carrying that key and behaves as:\n\n- 0 matches → create with the supplied fields (or report skipped_possible_duplicate\n  when a name-similar case without the key exists and on_possible_duplicate=skip).\n- 1 match → minimal-diff update: only fields whose normalized values differ are written;\n  steps are replaced only when their signatures differ; omitted/null fields are preserved.\n- >1 matches → conflict with ids, never writes.\n\nField-omission rule: omit a field or pass null to leave it alone (preserved, not compared);\npass \"\" or [] to explicitly clear it (compared, and patched if different). This applies to\nboth the create and update paths so hand-edits in description/precondition/steps are safe.\n\nBy default this is a preview (confirm=false): no writes, returns action/id/changed_fields.\nSet confirm=true to execute the write.",
+      "inputSchema": {
+        "properties": {
+          "key": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "External key to match on — exactly one form required. Tag: {\"tag\": \"TC-LOGIN-01\"} or Custom field: {\"custom_field\": \"External ID\", \"value\": \"EXT-123\"}",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired test case name."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired description."
+          },
+          "precondition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired precondition."
+          },
+          "expected_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired expected result."
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired steps. Each step: {'action': '...', 'expected': '...', optional 'attachments', 'steps'}. Omit to preserve existing steps; pass [] to clear all steps."
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired tags. Omit to preserve; pass [] to clear all tags. Must include the external tag when matching by tag."
+          },
+          "custom_fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired custom field values (Name -> Value(s)). Omit to preserve; empty handling: key mapped to '' or '[]' clears that field."
+          },
+          "allow_new_values": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "If True, allow custom field values not in the allowed list. By default unknown values are refused."
+          },
+          "test_layer_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired test layer ID (use list_test_layers to find IDs)."
+          },
+          "test_layer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired test layer name (exact case-sensitive match). Mutually exclusive with test_layer_id."
+          },
+          "status_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired status ID."
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired workflow ID."
+          },
+          "links": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Desired external links. Each dict has 'name', 'url', optional 'type'. Omit to preserve."
+          },
+          "issues": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Issue keys to link (e.g. ['PROJ-123']). Append-only; omit to leave issue links unchanged."
+          },
+          "integration_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional integration ID for issue linking."
+          },
+          "integration_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional integration name for issue linking."
+          },
+          "attachments": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Attachments for the test case."
+          },
+          "automated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the test case is automated."
+          },
+          "on_possible_duplicate": {
+            "default": "skip",
+            "description": "When 0 key matches but a name-similar case without the key exists (possible duplicate), 'skip' (default) refuses with skipped_possible_duplicate, 'create' creates anyway.",
+            "enum": [
+              "skip",
+              "create"
+            ],
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "description": "Must be True to execute the write (create or update). When False (default) this is a preview/dry-run: no writes are performed, the action indicates what would happen, with changed_fields and id/ids.",
+            "type": "boolean"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional override for the default Project ID."
+          },
+          "output_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plain",
+                  "json"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Output format: 'json' (default) or 'plain'."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "execution": null,
+      "outputSchema": {
+        "properties": {
+          "action": {
+            "description": "Outcome: created, updated, unchanged, conflict, or skipped_possible_duplicate.",
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Test case ID for created/updated/unchanged, else null.",
+            "title": "Id"
+          },
+          "ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Conflicting or candidate IDs for conflict/skipped.",
+            "title": "Ids"
+          },
+          "changed_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Field names that differed from desired state.",
+            "title": "Changed Fields"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Test case name when available.",
+            "title": "Name"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Canonical TestOps URL when a single case is identified.",
+            "title": "Url"
+          },
+          "requires_confirmation": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True when preview without confirm.",
+            "title": "Requires Confirmation"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Structured output for upsert_test_case (create / update / unchanged / conflict).",
+        "title": "UpsertTestCaseOutput"
+      },
+      "icons": null,
+      "annotations": {
+        "title": "Upsert Test Case",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": null
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [
+            "test-case"
+          ]
+        }
+      }
+    },
+    {
       "name": "update_test_case",
       "title": "Update Test Case",
       "description": "Update an existing test case in Allure TestOps.\n⚠️ CAUTION: Destructive.\n\nPerforms a partial update: only supplied fields are sent to the API. When\nprovided, ``steps`` replace all existing steps, and ``attachments`` replace\nall existing global attachments. Omit a field to preserve its current value.",

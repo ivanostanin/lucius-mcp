@@ -73,6 +73,7 @@ ADDITIVE_IDEMPOTENT_TOOLS: Final[frozenset[str]] = frozenset(
 
 DESTRUCTIVE_IDEMPOTENT_TOOLS: Final[frozenset[str]] = frozenset(
     {
+        "upsert_test_case",
         "assign_test_cases_to_suite",
         "close_launch",
         "delete_archived_shared_steps",
@@ -212,6 +213,7 @@ TOOL_TAGS: Final[dict[str, frozenset[str]]] = {
     "update_test_layer": frozenset({"test-layer"}),
     "update_test_layer_schema": frozenset({"test-layer", "test-layer-schema"}),
     "update_test_plan": frozenset({"test-plan"}),
+    "upsert_test_case": frozenset({"test-case"}),
 }
 
 

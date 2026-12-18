@@ -985,6 +985,20 @@ class BulkTestCaseDetailsOutput(BaseModel):
     query: str | None = Field(default=None, description="AQL or query string for AQL selector.")
 
 
+class UpsertTestCaseOutput(BaseModel):
+    """Structured output for upsert_test_case (create / update / unchanged / conflict)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: str = Field(description="Outcome: created, updated, unchanged, conflict, or skipped_possible_duplicate.")
+    id: int | None = Field(default=None, description="Test case ID for created/updated/unchanged, else null.")
+    ids: list[int] | None = Field(default=None, description="Conflicting or candidate IDs for conflict/skipped.")
+    changed_fields: list[str] | None = Field(default=None, description="Field names that differed from desired state.")
+    name: str | None = Field(default=None, description="Test case name when available.")
+    url: str | None = Field(default=None, description="Canonical TestOps URL when a single case is identified.")
+    requires_confirmation: bool | None = Field(default=None, description="True when preview without confirm.")
+
+
 class ToolOutputModel(BaseModel):
     """Shared, closed vocabulary used by concrete per-tool response models.
 
@@ -1119,6 +1133,8 @@ class ToolOutputModel(BaseModel):
     test_layer: TestLayerRef | None = Field(default=None)
     workflow: WorkflowRef | None = Field(default=None)
     links: list[Link] | None = Field(default=None)
+    changed_fields: list[str] | None = Field(default=None)
+    ids: list[int] | None = Field(default=None)
 
 
 def _model_name(tool_name: str) -> str:

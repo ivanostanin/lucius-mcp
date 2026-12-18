@@ -20,6 +20,7 @@ CANONICAL_ROUTE_MATRIX: dict[str, dict[str, str]] = {
         "delete_archived": "delete_archived_test_cases",
         "list": "list_test_cases",
         "search": "search_test_cases",
+        "upsert": "upsert_test_case",
         "get_custom_fields": "get_test_case_custom_fields",
     },
     "custom_field": {
