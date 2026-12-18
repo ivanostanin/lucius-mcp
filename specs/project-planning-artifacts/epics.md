@@ -118,6 +118,11 @@ Implement advanced security protocols (OAuth, TLS) and higher-order "Agent Skill
 Enable agents to inspect launch-wide execution state and act on individual launch test results through rich, stable contracts, resilient best-effort enrichment, and authenticated evidence links without bloating collection responses or recursively expanding related runs.
 **FRs covered:** Derived from post-MVP launch inspection and agent evidence-analysis requirements
 
+### Epic 13: Test Case Sync & Diff Automation
+Let agents keep an external source of truth in sync with Allure TestOps — starting with efficient bulk reads (GH-514), then upsert (GH-515) and diff (GH-516) without hand-written REST loops.
+**FRs covered:** Bulk test-case reads, external-key upsert, read-only diff against desired state
+**FRs covered:** Derived from post-MVP launch inspection and agent evidence-analysis requirements
+
 ## Epic 1: Foundation & Test Case Management
 
 Establish the MCP server foundation and enable Agents to manage the core "Test Case" entity, allowing for autonomous documentation of test scenarios. This includes the core architecture, authentication, and error handling mechanisms.
@@ -1569,3 +1574,24 @@ so that I can preserve launch-level evidence without requiring the agent and Luc
 **Given** multiple Lucius HTTP replicas behind an ingress
 **When** a caller uses the push workflow
 **Then** any replica can receive the one-use upload URL without losing authorization, replay protection, or finalization state.
+
+## Epic 13: Test Case Sync & Diff Automation
+
+Goal: Let agents keep an external source of truth (test plan, repo, spec) in sync with Allure TestOps without hand-written REST loops — starting with efficient bulk reads, then upsert and diff.
+
+### Story 13.1: Bulk read of full test case details
+
+As an AI Agent,
+I want to fetch full details for many test cases in one tool call with field projection,
+so that I can compare a set of cases with an external source without N round trips and without filling my context.
+
+See the full story spec at `specs/implementation-artifacts/13-1-bulk-read-full-test-case-details.md` (source of truth for acceptance criteria, tasks, and design notes). GH issue: https://github.com/ivanostanin/lucius-mcp/issues/514.
+
+**Acceptance Criteria (summary):**
+
+- Given a list of test case IDs (capped, e.g. 100), when the bulk tool is called, then it fetches cases concurrently with a bounded semaphore and returns compact JSON rows.
+- Given `fields`/`depth` projection, only requested fields are populated and payload stays bounded.
+- Given some IDs are missing or transiently fail, only those entries appear as per-item errors — the batch still succeeds (same contract as `upload_test_results`).
+- Given a cap violation or bad IDs, the tool rejects locally before any upstream call.
+- The tool publishes a concrete output schema, has correct read-only annotations, and has plain/JSON parity.
+- Focused service + tool tests pass; existing test-case/search tools remain unchanged.
