@@ -1595,3 +1595,20 @@ See the full story spec at `specs/implementation-artifacts/13-1-bulk-read-full-t
 - Given a cap violation or bad IDs, the tool rejects locally before any upstream call.
 - The tool publishes a concrete output schema, has correct read-only annotations, and has plain/JSON parity.
 - Focused service + tool tests pass; existing test-case/search tools remain unchanged.
+
+### Story 13.2: Idempotent upsert of test cases by external key
+
+As an AI Agent,
+I want to create-or-update a test case keyed on a stable external id (tag or custom field) with a single idempotent call,
+so that I can keep an external source of truth in sync without search-then-branch logic, duplicate cases, or half-applied updates.
+
+See the full story spec at `specs/implementation-artifacts/13-2-upsert-test-case-by-external-key.md` (source of truth for acceptance criteria, tasks, and design notes). GH issue: https://github.com/ivanostanin/lucius-mcp/issues/515.
+
+**Acceptance Criteria (summary):**
+
+- Given a valid external key (`{tag}` or `{custom_field, value}`) and a desired state, when `upsert_test_case` is called with `confirm=false` it never writes and returns the preview `action` with `changed_fields` from a minimal diff over only supplied fields.
+- Given `confirm=true` and 0 matches → create; 1 differing match → minimal-diff update (steps only when signatures differ); 1 identical match → no-op `unchanged`; >1 matches → `conflict` with ids, never writes.
+- Given a field is omitted/null → not compared, not written (hand-edits preserved) on both create and update; empty string/list → compared and cleared if differs.
+- Given a name-similar case without the key exists, `on_possible_duplicate: skip` (default) returns `skipped_possible_duplicate` without creating a twin.
+- The tool publishes a concrete output schema, has correct destructive+idempotent annotations, and has plain/JSON parity with URL enrichment.
+- Focused service + tool tests pass (including GH-520 pre-write validation and GH-523 step rollback/verify); existing test-case/search tools remain unchanged.

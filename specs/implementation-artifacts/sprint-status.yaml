@@ -170,4 +170,5 @@ development_status:
   # Epic 13: Test Case Sync & Diff Automation
   epic-13: in-progress
   13-1-bulk-read-full-test-case-details: ready-for-dev
+  13-2-upsert-test-case-by-external-key: ready-for-dev
   epic-13-retrospective: optional
