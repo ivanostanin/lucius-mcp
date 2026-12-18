@@ -23,7 +23,7 @@ async def _create_case(client: AllureClient, name: str, tag: str, tracker: Clean
     from src.services.test_case_service import TestCaseService
 
     svc = TestCaseService(client=client)
-    tc = await svc.create_test_case(name=name, tags=[tag], steps=[{"name": f"Step for {name}"}])
+    tc = await svc.create_test_case(name=name, tags=[tag], steps=[{"action": f"Step for {name}"}])
     tc_id = getattr(tc, "id", None)
     if isinstance(tc_id, int):
         tracker.track_test_case(tc_id)
@@ -127,7 +127,7 @@ async def test_bulk_minimal_default_vs_explicit_projection_tool(
     from src.services.test_case_service import TestCaseService
 
     svc_raw = TestCaseService(client=allure_client)
-    tc = await svc_raw.create_test_case(name=f"[{test_run_id}] Proj", tags=[tag], steps=[{"name": "Step"}])
+    tc = await svc_raw.create_test_case(name=f"[{test_run_id}] Proj", tags=[tag], steps=[{"action": "Step"}])
     tc_id = getattr(tc, "id", None)
     cleanup_tracker.track_test_case(tc_id)
 

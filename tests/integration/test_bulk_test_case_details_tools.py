@@ -44,7 +44,11 @@ async def test_bulk_tool_json_and_plain_parity_by_ids(mock_client_ctx):
     payload = out_json.structured_content
     assert payload["total"] == 1
     assert payload["succeeded"] == 1
-    assert "url" not in payload["items"][0] or "https://example.com" in str(payload["items"][0].get("url", ""))
+    assert "url" not in payload["items"][
+        0
+    ] or "https://example.com" in str(  # lgtm[py/incomplete-url-substring-sanitization]
+        payload["items"][0].get("url", "")
+    )
     # Minimal default fields should be present, full fields not
     item = payload["items"][0]
     # id always included
