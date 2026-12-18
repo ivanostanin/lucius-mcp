@@ -956,6 +956,35 @@ class UnlinkIssueFromTestCaseOutput(BaseModel):
     already_unlinked: bool | None = Field(default=None)
 
 
+class BulkTestCaseDetailsError(BaseModel):
+    """Per-item error for bulk test case fetch."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    test_case_id: int = Field(description="Test case identifier that failed.")
+    code: str = Field(description="Stable error code: not_found, unavailable, validation_error.")
+    message: str = Field(description="Human-readable error message.")
+    index: int = Field(ge=0, description="Zero-based input index.")
+
+
+class BulkTestCaseDetailsOutput(BaseModel):
+    """Bulk envelope for get_bulk_test_case_details."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    total: int = Field(ge=0, description="Total number of requested test cases.")
+    succeeded: int = Field(default=0, ge=0, description="Number of successfully fetched test cases.")
+    failed: int = Field(default=0, ge=0, description="Number of failed fetches.")
+    items: list[TestCaseDetailsOutput] = Field(
+        default_factory=list, description="Successfully fetched test case details (projected)."
+    )
+    errors: list[BulkTestCaseDetailsError] = Field(default_factory=list, description="Per-item errors.")
+    page: int | None = Field(default=None, ge=0, description="Zero-based page index for AQL selector.")
+    size: int | None = Field(default=None, ge=0, description="Page size for AQL selector.")
+    total_pages: int | None = Field(default=None, ge=0, description="Total pages for AQL selector.")
+    query: str | None = Field(default=None, description="AQL or query string for AQL selector.")
+
+
 class ToolOutputModel(BaseModel):
     """Shared, closed vocabulary used by concrete per-tool response models.
 

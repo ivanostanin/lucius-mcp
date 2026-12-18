@@ -267,3 +267,51 @@ def test_uv_run_short_alias_executes_test_case_route() -> None:
 
     assert_clean_cli_result(result)
     assert result.stdout.strip() == '{"ok":true}'
+
+
+@pytest.mark.parametrize(
+    ("args", "tool_name", "mocked_result", "expected_tool_format", "markers"),
+    [
+        (
+            ["test_case", "get_many", "--args", '{"test_case_ids": [1, 2]}'],
+            "get_bulk_test_case_details",
+            '{"total":2,"succeeded":2,"failed":0,"items":[{"id":1,"name":"A"}]}',
+            "json",
+            ('"total":2', '"succeeded":2'),
+        ),
+        (
+            [
+                "test_case",
+                "get_many",
+                "--args",
+                '{"aql": "tag=\\"smoke\\"", "page": 0, "size": 20}',
+                "--format",
+                "plain",
+            ],
+            "get_bulk_test_case_details",
+            "Bulk fetched 1 of 1 test cases",
+            "plain",
+            ("Bulk fetched",),
+        ),
+    ],
+)
+def test_uv_run_bulk_test_case_details_execution_flows(
+    args: list[str],
+    tool_name: str,
+    mocked_result: str,
+    expected_tool_format: str,
+    markers: tuple[str, ...],
+) -> None:
+    result = run_uv_cli_with_mocked_result(args, tool_name, mocked_result, expected_tool_format)
+
+    assert_clean_cli_result(result)
+    for marker in markers:
+        assert marker in result.stdout
+
+
+def test_uv_run_bulk_test_case_help():
+    from tests.cli.subprocess_helpers import run_uv_cli
+
+    result = run_uv_cli(["test_case", "get_many", "--help"])
+    assert result.returncode == 0
+    assert "get_many" in result.stdout or "get-many" in result.stdout or "test_case_ids" in result.stdout

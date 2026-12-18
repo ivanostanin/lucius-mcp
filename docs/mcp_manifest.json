@@ -407,6 +407,907 @@
       }
     },
     {
+      "name": "get_bulk_test_case_details",
+      "title": "Get Bulk Test Case Details",
+      "description": "Get full details for many test cases in one call.\n\nAccepts either an explicit list of test case IDs or an AQL/query + paging selector\nthat resolves IDs via the existing search path and then fetches details concurrently.\nExactly one selector must be supplied. Results are fetched with a bounded semaphore;\nper-item failures do not fail the whole batch (see errors array). Field projection\nkeeps payload bounded; by default the minimal diff set (name, tags, precondition,\nexpected_result, steps, custom_fields) is returned (id always included). Use fields\nto request only what you compare. Depth applies only when steps is included.",
+      "inputSchema": {
+        "properties": {
+          "test_case_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "List of test case IDs to fetch (max 100). Exactly one of test_case_ids or aql/query must be provided."
+          },
+          "aql": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Raw AQL selector. Exactly one of test_case_ids or aql/query must be provided. Use with page/size for paging."
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Simple query selector (name/tag). Exactly one of test_case_ids or aql/query must be provided. Ignored when aql is provided."
+          },
+          "page": {
+            "default": 0,
+            "description": "Zero-based page index for AQL selector.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "size": {
+            "default": 20,
+            "description": "Page size for AQL selector (max 100).",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Projection: top-level field names to include. Defaults to minimal diff set [name, tags, precondition, expected_result, steps, custom_fields]. id is always included. Unknown names rejected."
+          },
+          "depth": {
+            "default": 2,
+            "description": "Levels of steps to return when steps is included in fields (default 2). Ignored when steps not requested.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Allure TestOps project ID."
+          },
+          "output_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plain",
+                  "json"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Output format: 'json' (default) or 'plain'."
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
+      },
+      "execution": null,
+      "outputSchema": {
+        "properties": {
+          "total": {
+            "description": "Total number of requested test cases.",
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "succeeded": {
+            "default": 0,
+            "description": "Number of successfully fetched test cases.",
+            "minimum": 0,
+            "title": "Succeeded",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "description": "Number of failed fetches.",
+            "minimum": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Successfully fetched test case details (projected).",
+            "items": {
+              "$ref": "#/$defs/TestCaseDetailsOutput"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "errors": {
+            "description": "Per-item errors.",
+            "items": {
+              "$ref": "#/$defs/BulkTestCaseDetailsError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Zero-based page index for AQL selector.",
+            "title": "Page"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Page size for AQL selector.",
+            "title": "Size"
+          },
+          "total_pages": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Total pages for AQL selector.",
+            "title": "Total Pages"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "AQL or query string for AQL selector.",
+            "title": "Query"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "type": "object",
+        "$defs": {
+          "BulkTestCaseDetailsError": {
+            "additionalProperties": false,
+            "description": "Per-item error for bulk test case fetch.",
+            "properties": {
+              "test_case_id": {
+                "description": "Test case identifier that failed.",
+                "title": "Test Case Id",
+                "type": "integer"
+              },
+              "code": {
+                "description": "Stable error code: not_found, unavailable, validation_error.",
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "description": "Human-readable error message.",
+                "title": "Message",
+                "type": "string"
+              },
+              "index": {
+                "description": "Zero-based input index.",
+                "minimum": 0,
+                "title": "Index",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "test_case_id",
+              "code",
+              "message",
+              "index"
+            ],
+            "title": "BulkTestCaseDetailsError",
+            "type": "object"
+          },
+          "CustomFieldEntry": {
+            "additionalProperties": false,
+            "description": "A named custom-field value exposed by test-case details.",
+            "properties": {
+              "name": {
+                "description": "Custom field name.",
+                "title": "Name",
+                "type": "string"
+              },
+              "value": {
+                "description": "Rendered custom field value.",
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "title": "CustomFieldEntry",
+            "type": "object"
+          },
+          "Link": {
+            "additionalProperties": false,
+            "description": "A named external link in an agent-facing response.",
+            "properties": {
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Link label.",
+                "title": "Name"
+              },
+              "url": {
+                "description": "Absolute link URL.",
+                "title": "Url",
+                "type": "string"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Link type when supplied by TestOps.",
+                "title": "Type"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "title": "Link",
+            "type": "object"
+          },
+          "LinkedIssueRef": {
+            "additionalProperties": false,
+            "description": "A linked issue key on a test case (from overview).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue identifier when available.",
+                "title": "Id"
+              },
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue key, e.g. PROJ-123.",
+                "title": "Key"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue display name when available.",
+                "title": "Name"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue URL when available.",
+                "title": "Url"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue type when available.",
+                "title": "Type"
+              }
+            },
+            "title": "LinkedIssueRef",
+            "type": "object"
+          },
+          "Step": {
+            "additionalProperties": false,
+            "description": "A serialized scenario step, including its recursive nested steps.",
+            "properties": {
+              "index": {
+                "description": "One-based step index.",
+                "minimum": 1,
+                "title": "Index",
+                "type": "integer"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Step kind, such as shared_step.",
+                "title": "Type"
+              },
+              "action": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Inline step action.",
+                "title": "Action"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Expected result for an inline step.",
+                "title": "Expected"
+              },
+              "shared_step_id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Referenced shared-step identifier.",
+                "title": "Shared Step Id"
+              },
+              "shared_step_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Referenced shared-step URL.",
+                "title": "Shared Step Url"
+              },
+              "steps": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Step"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Nested steps, down to the requested depth.",
+                "title": "Steps"
+              },
+              "omitted_steps": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Number of nested steps left out because of the depth limit.",
+                "title": "Omitted Steps"
+              }
+            },
+            "required": [
+              "index"
+            ],
+            "title": "Step",
+            "type": "object"
+          },
+          "TestCaseAttachmentOutput": {
+            "additionalProperties": false,
+            "description": "A test-case attachment reference safe to pass to the preparation tool.",
+            "properties": {
+              "attachment_id": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Attachment identifier for preparation.",
+                "title": "Attachment Id"
+              },
+              "attachment_kind": {
+                "const": "test_case",
+                "default": "test_case",
+                "description": "Verified attachment owner kind for prepare_attachment_download.",
+                "title": "Attachment Kind",
+                "type": "string"
+              },
+              "test_case_id": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Required owner context for preparation.",
+                "title": "Test Case Id"
+              },
+              "name": {
+                "description": "Attachment filename or display name.",
+                "title": "Name",
+                "type": "string"
+              },
+              "content_type": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Attachment MIME type when available.",
+                "title": "Content Type"
+              },
+              "content_length": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Attachment byte length when available.",
+                "title": "Content Length"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "title": "TestCaseAttachmentOutput",
+            "type": "object"
+          },
+          "TestCaseDetailsOutput": {
+            "additionalProperties": false,
+            "description": "Structured details for one test case.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Id"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Name"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Status"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Description"
+              },
+              "precondition": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Precondition"
+              },
+              "expected_result": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Case-level expected result.",
+                "title": "Expected Result"
+              },
+              "automated": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Whether the test case is automated.",
+                "title": "Automated"
+              },
+              "test_layer": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TestLayerRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Test layer of the test case."
+              },
+              "workflow": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WorkflowRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Workflow of the test case."
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Link"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "External links attached to the test case.",
+                "title": "Links"
+              },
+              "issues": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/LinkedIssueRef"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issues linked to the test case.",
+                "title": "Issues"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Tags"
+              },
+              "custom_fields": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/CustomFieldEntry"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Custom Fields"
+              },
+              "attachments": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/TestCaseAttachmentOutput"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Attachments"
+              },
+              "steps": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Step"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Steps"
+              },
+              "steps_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "scenario",
+                      "last_result"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "\"last_result\": no scenario of its own; the steps are those of the latest result.",
+                "title": "Steps Source"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Url"
+              }
+            },
+            "title": "TestCaseDetailsOutput",
+            "type": "object"
+          },
+          "TestLayerRef": {
+            "additionalProperties": false,
+            "description": "Test-layer identity attached to a test case.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Test layer identifier.",
+                "title": "Id"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Test layer name.",
+                "title": "Name"
+              }
+            },
+            "title": "TestLayerRef",
+            "type": "object"
+          },
+          "WorkflowRef": {
+            "additionalProperties": false,
+            "description": "Workflow identity attached to a test case.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Workflow identifier.",
+                "title": "Id"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Workflow name.",
+                "title": "Name"
+              }
+            },
+            "title": "WorkflowRef",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bulk envelope for get_bulk_test_case_details.",
+        "title": "BulkTestCaseDetailsOutput"
+      },
+      "icons": null,
+      "annotations": {
+        "title": "Get Bulk Test Case Details",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": null
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [
+            "test-case"
+          ]
+        }
+      }
+    },
+    {
       "name": "get_test_case_details",
       "title": "Get Test Case Details",
       "description": "Get complete details of a specific test case.\n\nRetrieves all information about a test case including its steps, tags,\ncustom fields, and attachments. A test case created from uploaded autotest\nresults has no scenario of its own: its steps are then those of its latest\ntest result of a closed launch, and steps_source is \"last_result\". For each attachment, call\nprepare_attachment_download with its attachment_id, attachment_kind, and\ntest_case_id, then HTTP GET the returned Lucius URL. Use this before\nupdating a test case to understand its current state.",

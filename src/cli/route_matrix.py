@@ -14,6 +14,7 @@ CANONICAL_ROUTE_MATRIX: dict[str, dict[str, str]] = {
     "test_case": {
         "create": "create_test_case",
         "get": "get_test_case_details",
+        "get_many": "get_bulk_test_case_details",
         "update": "update_test_case",
         "delete": "delete_test_case",
         "delete_archived": "delete_archived_test_cases",

@@ -75,6 +75,8 @@ def test_every_registered_model_accepts_its_documented_empty_or_confirmation_bra
                     "max_file_bytes": 1,
                 }
             )
+        if tool_name == "get_bulk_test_case_details":
+            payload.update({"succeeded": 0, "failed": 0, "errors": []})
 
         validated = model.model_validate(payload)
         assert validated.model_dump(mode="json", by_alias=True, exclude_none=True) == payload

@@ -22,6 +22,7 @@ continue to return the human-readable text.
 | `delete_test_case`            | Soft-delete (archive) a test case.                          | `test_case_id`, `confirm`       |
 | `delete_archived_test_cases`  | Preview or permanently delete selected archived/deleted test cases. | `test_case_ids`, `confirm`      |
 | `get_test_case_details`       | Retrieve complete details and attachment preparation references; call `prepare_attachment_download`, then HTTP GET the returned Lucius URL. Nested steps are returned down to `depth` (2 by default). | `test_case_id`, `depth`         |
+| `get_bulk_test_case_details`  | Bulk read of full test case details. Accepts either `test_case_ids` (max 100) or an `aql`/`query` + `page`/`size` selector (exactly one). Returns `items` + per-item `errors` (not batch failure), bounded semaphore. `fields` defaults to minimal diff set `[name, tags, precondition, expected_result, steps, custom_fields]` (id always included); unknown fields rejected. `depth` applies only when `steps` is requested. | `test_case_ids` or `aql`/`query`+`page`/`size`, `fields`, `depth` |
 | `get_test_case_custom_fields` | Retrieve only custom field values for a test case.          | `test_case_id`                  |
 
 ## ⚙️ Automation Generation

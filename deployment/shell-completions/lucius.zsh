@@ -73,7 +73,7 @@ _lucius() {
                 ;;
             tc|test_case|test_cases)
                 local -a actions
-                actions=(create delete delete-archived delete_archived get get-custom-fields get_custom_fields list search update)
+                actions=(create delete delete-archived delete_archived get get-custom-fields get-many get_custom_fields get_many list search update)
                 _describe -t actions 'actions' actions
                 ;;
             test_layer|test_layers|tl)
