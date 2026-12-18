@@ -4,7 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - spec/**
+      - specs/**
+      - feat/**
+      - feature/**
+      - fix/**
+      - chore/**
+      - docs/**
 
 permissions:
   contents: read
