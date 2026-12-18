@@ -2,7 +2,7 @@
 title: 'Story 13.2: Idempotent upsert of test cases by external key'
 type: 'feature'
 created: '2026-12-18'
-status: 'ready-for-dev'
+status: 'in-progress'
 baseline_commit: '68a0457'
 github_issue: 515
 context:
