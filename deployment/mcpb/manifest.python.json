@@ -48,7 +48,7 @@
     },
     {
       "name": "delete_archived_test_cases",
-      "description": "\u26a0\ufe0f Permanently delete archived test cases."
+      "description": "⚠️ Permanently delete archived test cases."
     },
     {
       "name": "link_shared_step",
@@ -73,6 +73,10 @@
     {
       "name": "get_bulk_test_case_details",
       "description": "Get full details for many test cases in one call."
+    },
+    {
+      "name": "upsert_test_case",
+      "description": "Idempotent upsert of a test case by external key (tag or custom field)."
     },
     {
       "name": "get_test_case_custom_fields",
@@ -100,7 +104,7 @@
     },
     {
       "name": "delete_archived_shared_steps",
-      "description": "\u26a0\ufe0f Permanently delete archived shared steps."
+      "description": "⚠️ Permanently delete archived shared steps."
     },
     {
       "name": "get_custom_fields",
@@ -124,7 +128,7 @@
     },
     {
       "name": "delete_unused_custom_fields",
-      "description": "\u26a0\ufe0f Delete custom fields unused by any test case in the project."
+      "description": "⚠️ Delete custom fields unused by any test case in the project."
     },
     {
       "name": "list_test_layers",
@@ -280,7 +284,7 @@
     },
     {
       "name": "delete_defect",
-      "description": "\u26a0\ufe0f Permanently delete a defect and its matchers."
+      "description": "⚠️ Permanently delete a defect and its matchers."
     },
     {
       "name": "list_defects",
@@ -308,7 +312,7 @@
     },
     {
       "name": "delete_defect_matcher",
-      "description": "\u26a0\ufe0f Permanently delete a defect matcher."
+      "description": "⚠️ Permanently delete a defect matcher."
     },
     {
       "name": "list_defect_matchers",
