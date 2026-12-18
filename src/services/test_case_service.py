@@ -2385,27 +2385,23 @@ class TestCaseService:
                 desired_test_layer_id=test_layer_id,
                 desired_test_layer_name=test_layer_name,
                 desired_automated=automated,
+                desired_attachments=attachments,
             )
 
             if not changed_fields:
-                # Also account for issues diff — issues are append-only in upsert
-                # If issues are provided we need to check if any are new
                 if issues:
-                    existing_pairs = {
-                        (getattr(i, "name", "") or "", getattr(i, "integration_id", None))
-                        if hasattr(i, "name")
-                        else ("", None)
+                    # Issues are append-only — check if any desired issue is not yet linked
+                    existing_issue_pairs = {
+                        (i.name.upper(), i.integration_id)
                         for i in (getattr(current_case, "issues", None) or [])
+                        if getattr(i, "name", None)
                     }
-                    # Build desired pairs (normalize names to uppercase like _build_issue_dtos)
                     pending_dtos = await self._build_issue_dtos(
                         issues, integration_id=integration_id, integration_name=integration_name, project_id=project_id
                     )
                     desired_pairs = {(d.name or "", d.integration_id) for d in pending_dtos}
-                    new_pairs = desired_pairs - {(p[0].upper(), p[1]) if p[0] else p for p in existing_pairs}
-                    if new_pairs:
+                    if desired_pairs - existing_issue_pairs:
                         changed_fields = ["issues"]
-
                 if not changed_fields:
                     url = self._build_test_case_url(base_url, project_id, matched_id)
                     return TestCaseUpsertResult(
@@ -2518,8 +2514,12 @@ class TestCaseService:
             elif key_tag not in create_tags:
                 create_tags = [*create_tags, key_tag]
 
+        if name is not None and (not isinstance(name, str) or not name.strip()):
+            raise AllureValidationError(
+                "Test case name is required when creating a new case via upsert (no match for key)."
+            )
         created = await self.create_test_case(
-            name=name or "Untitled",  # validation already failed if blank, fallback for None
+            name=name or "Untitled",  # NameError already raised if blank/None passed explicitly
             description=description,
             steps=steps,
             tags=create_tags,
@@ -2743,6 +2743,7 @@ class TestCaseService:
         desired_test_layer_id: int | None,
         desired_test_layer_name: str | None,
         desired_automated: bool | None,
+        desired_attachments: list[dict[str, str]] | None = None,
     ) -> list[str]:
         """Compare only supplied fields (omitted/null = not compared) and return differing field names."""
         changed: list[str] = []
@@ -2839,6 +2840,16 @@ class TestCaseService:
                 # No current scenario to compare — consider changed if steps non-empty
                 if desired_steps:
                     changed.append("steps")
+        # Attachments: compare via attachment signatures when supplied
+        if desired_attachments is not None:
+            if current_scenario is not None:
+                _, current_attachment_sigs = self._scenario_change_signatures(current_scenario)
+                # Desired attachments have no server ids — compare by normalized payload
+                desired_attachment_sigs = [self._remove_scenario_ids(a) for a in desired_attachments]
+                if desired_attachment_sigs != current_attachment_sigs:
+                    changed.append("attachments")
+            elif desired_attachments:
+                changed.append("attachments")
         return changed
 
     def _desired_steps_signatures(self, desired_steps: list[dict[str, object]]) -> tuple[list[object], list[object]]:
@@ -2915,7 +2926,7 @@ class TestCaseService:
                 update_kwargs["allow_new_values"] = desired_allow_new_values
         if "steps" in changed_fields and desired_steps is not None:
             update_kwargs["steps"] = desired_steps
-        if desired_attachments is not None:
+        if "attachments" in changed_fields and desired_attachments is not None:
             update_kwargs["attachments"] = desired_attachments
         # Issues are handled separately by add_issues_to_test_case (append-only)
         # but we include them via TestCaseUpdate.issues for the existing update_test_case path
