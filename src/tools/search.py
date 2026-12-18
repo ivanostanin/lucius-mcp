@@ -196,6 +196,12 @@ async def search_test_cases(
     "status",
     "description",
     "precondition",
+    "expected_result",
+    "automated",
+    "test_layer",
+    "workflow",
+    "links",
+    "issues",
     "tags",
     "custom_fields",
     "attachments",
@@ -343,6 +349,17 @@ def _format_test_case_details(
         pre = tc.precondition or ""
         lines.extend(["**Preconditions:**", pre, ""])
 
+    _exp = getattr(tc, "expected_result", None)
+    if _exp is None:
+        _exp = getattr(tc, "expectedResult", None)
+    if _exp is not None:
+        lines.extend(["**Expected result:**", str(_exp), ""])
+
+    _append_test_layer(lines, tc)
+    _append_workflow(lines, tc)
+    _append_links(lines, tc)
+    _append_issues(lines, tc)
+
     if scenario and getattr(scenario, "steps", None):
         lines.append(
             "**Steps (from the latest test result):**" if details.steps_source == "last_result" else "**Steps:**"
@@ -409,12 +426,40 @@ def _serialize_test_case_details(
     status_name = getattr(status_obj, "name", None) if status_obj is not None else None
     tags = [t.name for t in getattr(tc, "tags", []) or [] if getattr(t, "name", None)]
 
+    # Case-level expected result (primary for GH-512) — "" is a valid cleared value, not None.
+    expected_result = getattr(tc, "expected_result", None)
+    if expected_result is None:
+        expected_result = getattr(tc, "expectedResult", None)
+
+    # Automated flag
+    automated = getattr(tc, "automated", None)
+    if automated is not None:
+        automated = bool(automated)
+
+    # Test layer
+    test_layer = _serialize_test_layer(tc)
+
+    # Workflow
+    workflow = _serialize_workflow(tc)
+
+    # Links
+    links = _serialize_links(tc)
+
+    # Issues (from overview, via TestCaseDtoWithCF)
+    issues = _serialize_issues(tc)
+
     details_payload: dict[str, object] = {
         "id": test_case_id,
         "name": getattr(tc, "name", None),
         "status": status_name or "unknown",
         "description": getattr(tc, "description", None),
         "precondition": getattr(tc, "precondition", None),
+        "expected_result": expected_result,
+        "automated": automated,
+        "test_layer": test_layer,
+        "workflow": workflow,
+        "links": links,
+        "issues": issues,
         "tags": tags,
         "custom_fields": custom_fields,
         "attachments": attachments,
@@ -637,6 +682,154 @@ def _append_attachments(lines: list[str], attachments: list[object]) -> None:
 
     if parts:
         lines.append("**Attachments:** " + ", ".join(parts))
+
+
+def _append_test_layer(lines: list[str], tc: object) -> None:
+    tl = getattr(tc, "test_layer", None) or getattr(tc, "testLayer", None)
+    if tl is None:
+        return
+    tl_id = getattr(tl, "id", None)
+    tl_name = getattr(tl, "name", None)
+    if tl_name or tl_id is not None:
+        label = tl_name or f"#{tl_id}"
+        if tl_id is not None and tl_name:
+            label = f"{tl_name} (#{tl_id})"
+        lines.append(f"**Test layer:** {label}")
+
+
+def _append_workflow(lines: list[str], tc: object) -> None:
+    wf = getattr(tc, "workflow", None)
+    if wf is None:
+        return
+    wf_id = getattr(wf, "id", None)
+    wf_name = getattr(wf, "name", None)
+    if wf_name or wf_id is not None:
+        label = wf_name or f"#{wf_id}"
+        if wf_id is not None and wf_name:
+            label = f"{wf_name} (#{wf_id})"
+        lines.append(f"**Workflow:** {label}")
+
+
+def _append_links(lines: list[str], tc: object) -> None:
+    links = getattr(tc, "links", None)
+    if not links:
+        return
+    parts: list[str] = []
+    for link in links:
+        name = _get_text(link, ["name"]) or "link"
+        url = _get_text(link, ["url"]) or ""
+        type_ = _get_text(link, ["type"])
+        if url:
+            entry = f"{name}: {url}"
+            if type_:
+                entry += f" (type: {type_})"
+            parts.append(entry)
+        elif name:
+            parts.append(name)
+    if parts:
+        lines.append(f"**Links:** {', '.join(parts)}")
+
+
+def _append_issues(lines: list[str], tc: object) -> None:
+    issues = getattr(tc, "issues", None)
+    if not issues:
+        return
+    parts: list[str] = []
+    for issue in issues:
+        key = _get_text(issue, ["key", "issue_key", "name"]) or _get_text(issue, ["id"]) or ""
+        name = _get_text(issue, ["name"]) or ""
+        url = _get_text(issue, ["url"])
+        if key and name and key != name:
+            entry = f"{key} ({name})"
+        elif key:
+            entry = key
+        elif name:
+            entry = name
+        else:
+            continue
+        if url:
+            entry += f" [{url}]"
+        parts.append(entry)
+    if parts:
+        lines.append(f"**Linked issues:** {', '.join(parts)}")
+
+
+def _serialize_test_layer(tc: object) -> dict[str, object] | None:
+    tl = getattr(tc, "test_layer", None) or getattr(tc, "testLayer", None)
+    if tl is None:
+        return None
+    tl_id = getattr(tl, "id", None)
+    tl_name = getattr(tl, "name", None)
+    if tl_id is None and tl_name is None:
+        return None
+    payload: dict[str, object] = {}
+    if tl_id is not None:
+        payload["id"] = tl_id
+    if tl_name is not None:
+        payload["name"] = tl_name
+    return payload
+
+
+def _serialize_workflow(tc: object) -> dict[str, object] | None:
+    wf = getattr(tc, "workflow", None)
+    if wf is None:
+        return None
+    wf_id = getattr(wf, "id", None)
+    wf_name = getattr(wf, "name", None)
+    if wf_id is None and wf_name is None:
+        return None
+    payload: dict[str, object] = {}
+    if wf_id is not None:
+        payload["id"] = wf_id
+    if wf_name is not None:
+        payload["name"] = wf_name
+    return payload
+
+
+def _serialize_links(tc: object) -> list[dict[str, object]] | None:
+    links = getattr(tc, "links", None)
+    if not links:
+        return None
+    result: list[dict[str, object]] = []
+    for link in links:
+        name = _get_text(link, ["name"])
+        url = _get_text(link, ["url"])
+        type_ = _get_text(link, ["type"])
+        if not url:
+            continue
+        entry: dict[str, object] = {"name": name or "link", "url": url}
+        if type_:
+            entry["type"] = type_
+        result.append(entry)
+    return result if result else None
+
+
+def _serialize_issues(tc: object) -> list[dict[str, object]] | None:
+    issues = getattr(tc, "issues", None)
+    if not issues:
+        return None
+    result: list[dict[str, object]] = []
+    for issue in issues:
+        key = _get_text(issue, ["key", "issue_key"])
+        name = _get_text(issue, ["name"])
+        url = _get_text(issue, ["url"])
+        id_ = _get_int(issue, ["id", "issue_id", "issueId"])
+        type_ = _get_text(issue, ["type"])
+        if not key and not name and id_ is None:
+            continue
+        entry: dict[str, object] = {}
+        if id_ is not None:
+            entry["id"] = id_
+        if key:
+            entry["key"] = key
+        if name:
+            entry["name"] = name
+        if url:
+            entry["url"] = url
+        if type_:
+            entry["type"] = type_
+        result.append(entry)
+    return result if result else None
 
 
 def _test_case_attachments(details: TestCaseDetails) -> list[object]:

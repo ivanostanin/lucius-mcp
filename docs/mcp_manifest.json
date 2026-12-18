@@ -286,6 +286,82 @@
             "anyOf": [
               {
                 "items": {
+                  "additionalProperties": false,
+                  "description": "A linked issue key on a test case (from overview).",
+                  "properties": {
+                    "id": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Issue identifier when available.",
+                      "title": "Id"
+                    },
+                    "key": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Issue key, e.g. PROJ-123.",
+                      "title": "Key"
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Issue display name when available.",
+                      "title": "Name"
+                    },
+                    "url": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Issue URL when available.",
+                      "title": "Url"
+                    },
+                    "type": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Issue type when available.",
+                      "title": "Type"
+                    }
+                  },
+                  "title": "LinkedIssueRef",
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
                   "type": "string"
                 },
                 "type": "array"
@@ -444,6 +520,88 @@
             "default": null,
             "title": "Precondition"
           },
+          "expected_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Case-level expected result.",
+            "title": "Expected Result"
+          },
+          "automated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the test case is automated.",
+            "title": "Automated"
+          },
+          "test_layer": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TestLayerRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Test layer of the test case."
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WorkflowRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Workflow of the test case."
+          },
+          "links": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/Link"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "External links attached to the test case.",
+            "title": "Links"
+          },
+          "issues": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/LinkedIssueRef"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Issues linked to the test case.",
+            "title": "Issues"
+          },
           "tags": {
             "anyOf": [
               {
@@ -556,6 +714,121 @@
               "value"
             ],
             "title": "CustomFieldEntry",
+            "type": "object"
+          },
+          "Link": {
+            "additionalProperties": false,
+            "description": "A named external link in an agent-facing response.",
+            "properties": {
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Link label.",
+                "title": "Name"
+              },
+              "url": {
+                "description": "Absolute link URL.",
+                "title": "Url",
+                "type": "string"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Link type when supplied by TestOps.",
+                "title": "Type"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "title": "Link",
+            "type": "object"
+          },
+          "LinkedIssueRef": {
+            "additionalProperties": false,
+            "description": "A linked issue key on a test case (from overview).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue identifier when available.",
+                "title": "Id"
+              },
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue key, e.g. PROJ-123.",
+                "title": "Key"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue display name when available.",
+                "title": "Name"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue URL when available.",
+                "title": "Url"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Issue type when available.",
+                "title": "Type"
+              }
+            },
+            "title": "LinkedIssueRef",
             "type": "object"
           },
           "Step": {
@@ -746,6 +1019,74 @@
               "name"
             ],
             "title": "TestCaseAttachmentOutput",
+            "type": "object"
+          },
+          "TestLayerRef": {
+            "additionalProperties": false,
+            "description": "Test-layer identity attached to a test case.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Test layer identifier.",
+                "title": "Id"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Test layer name.",
+                "title": "Name"
+              }
+            },
+            "title": "TestLayerRef",
+            "type": "object"
+          },
+          "WorkflowRef": {
+            "additionalProperties": false,
+            "description": "Workflow identity attached to a test case.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Workflow identifier.",
+                "title": "Id"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Workflow name.",
+                "title": "Name"
+              }
+            },
+            "title": "WorkflowRef",
             "type": "object"
           }
         },
