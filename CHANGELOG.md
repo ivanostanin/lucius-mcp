@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.18.2] - 2026-12-26
+
+### Changed
+- Updated locked runtime dependencies, including cyclopts 5.9.0, starlette 1.11.2, fastmcp 4.2.11, and authlib 1.10.0 (#558).
+
 ## [v0.18.1] - 2026-12-26
 
 ### Changed
@@ -565,7 +570,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.2...HEAD
+[v0.18.2]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.1...v0.18.2
 [v0.18.1]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.0...v0.18.1
 [v0.18.0]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.9...v0.18.0
 [v0.17.9]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.8...v0.17.9

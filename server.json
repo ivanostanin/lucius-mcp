@@ -7,12 +7,12 @@
     "url": "https://github.com/ivanostanin/lucius-mcp",
     "source": "github"
   },
-  "version": "0.18.1",
+  "version": "0.18.2",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "lucius-mcp",
-      "version": "0.18.1",
+      "version": "0.18.2",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -43,7 +43,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/ivanostanin/lucius-mcp:0.18.1",
+      "identifier": "ghcr.io/ivanostanin/lucius-mcp:0.18.2",
       "transport": {
         "type": "stdio"
       },
@@ -73,16 +73,16 @@
     },
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ivanostanin/lucius-mcp/releases/download/v0.18.1/lucius-mcp-0.18.1-uv.mcpb",
-      "fileSha256": "fb07109997eeb9dab87c188b3a2ccb9bd6a653354f0868fe684849b2838bf9e2",
+      "identifier": "https://github.com/ivanostanin/lucius-mcp/releases/download/v0.18.2/lucius-mcp-0.18.2-uv.mcpb",
+      "fileSha256": "e78935936baaf00d7af7deebd875bef5b1c962c15472c3adf7456028b187dcfa",
       "transport": {
         "type": "stdio"
       }
     },
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ivanostanin/lucius-mcp/releases/download/v0.18.1/lucius-mcp-0.18.1-python.mcpb",
-      "fileSha256": "95fc2e016850080b2e6f1213ed23a2d01213f661a920942298ffc6895dde84f7",
+      "identifier": "https://github.com/ivanostanin/lucius-mcp/releases/download/v0.18.2/lucius-mcp-0.18.2-python.mcpb",
+      "fileSha256": "765d13d9af7b8571a0597f3654a36b6ac808aa68f36b93e73876e9d7293925d6",
       "transport": {
         "type": "stdio"
       }
