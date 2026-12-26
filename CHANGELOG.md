@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.18.1] - 2026-12-26
+
+### Changed
+- Updated locked runtime dependencies, including urllib3 2.8.1 (security), authlib 1.9.12, and platformdirs 4.16.0 (#553).
+- Updated locked tooling dependencies, including faker 40.83.0, mypy 2.5.0, and ruff 0.17.8 (#552).
+- Updated GitHub Actions dependencies: actions/upload-pages-artifact 5.0.1 and softprops/action-gh-release 3.0.6 (#551).
+- Updated docutils to 0.23.1 (#554).
+
 ## [v0.18.0] - 2026-12-18
 
 ### Added
@@ -557,7 +565,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.1...HEAD
+[v0.18.1]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.0...v0.18.1
 [v0.18.0]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.9...v0.18.0
 [v0.17.9]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.8...v0.17.9
 [v0.17.8]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.7...v0.17.8
