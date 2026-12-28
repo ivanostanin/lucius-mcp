@@ -30,8 +30,17 @@ async def test_e2e_pagination_all_fields_and_values_returned(
     for svc_field, raw_field in zip(fields, raw, strict=True):
         svc_values = svc_field.get("values", [])
         raw_values = [v.name for v in (raw_field.values or []) if v.name]
-        assert set(svc_values) == set(raw_values), (
-            f"Field '{svc_field['name']}' value mismatch: service={svc_values} raw={raw_values}"
+
+        # Under xdist, parallel workers race CF-value create/delete between the two
+        # snapshots. The test validates pagination, not concurrent consistency, so we
+        # compare only stable (non-ephemeral) values. Ephemeral E2E-* values are
+        # created/deleted by other workers concurrently and may appear in one
+        # snapshot but not the other — that is expected and not a pagination bug.
+        def _stable(vals: list[str]) -> set[str]:
+            return {v for v in vals if not v.startswith("E2E-")}
+
+        assert _stable(svc_values) == _stable(raw_values), (
+            f"Field '{svc_field['name']}' stable-value mismatch: service={sorted(_stable(svc_values))} raw={sorted(_stable(raw_values))}"  # noqa: E501
         )
         print(f"  Field '{svc_field['name']}': {len(svc_values)} values — pagination OK")
 
