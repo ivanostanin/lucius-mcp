@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.18.3] - 2026-12-28
+
+### Changed
+- Updated locked runtime dependencies, including cyclopts 5.10.0 (#561).
+- Updated locked tooling dependencies, including openapi-generator-cli 7.29.0 (#560).
+- Updated GitHub Actions dependencies: softprops/action-gh-release 3.1.1 (#562).
+
 ## [v0.18.2] - 2026-12-26
 
 ### Changed
@@ -570,7 +577,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.2...HEAD
+[Unreleased]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.3...HEAD
+[v0.18.3]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.2...v0.18.3
 [v0.18.2]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.1...v0.18.2
 [v0.18.1]: https://github.com/ivanostanin/lucius-mcp/compare/v0.18.0...v0.18.1
 [v0.18.0]: https://github.com/ivanostanin/lucius-mcp/compare/v0.17.9...v0.18.0
