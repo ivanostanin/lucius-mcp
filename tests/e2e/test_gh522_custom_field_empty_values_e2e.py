@@ -12,6 +12,8 @@ This file tests the behavior that is observable on a live instance:
 * missing field name suggests close matches and lists available fields
 """
 
+import uuid
+
 import pytest
 
 from src.client.exceptions import AllureValidationError
@@ -64,15 +66,18 @@ async def test_e2e_unknown_value_refused_and_opt_in(
     # Prefer a single-select field so the value round-trip shape is scalar.
     # Fall back to any field if single_select is not exposed / all are multi.
     resolved = await service._get_resolved_custom_fields(project_id)
-    candidate_names = [f["name"] for f in with_values]
+    candidate_names = [f["name"] for f in with_values if f["name"].lower() != "brand"]
+    if not candidate_names:
+        pytest.skip("No non-Brand constrained custom fields available — Brand is polluted, need another field")
     single_names = [n for n in candidate_names if resolved.get(n, {}).get("single_select") is True]
     target_name = (single_names or candidate_names)[0]
     target_info = resolved[target_name]
     allowed = target_info["values"]
     assert allowed, f"Field {target_name} has empty allowed values"
 
-    invalid_value = f"GH522_UNKNOWN_{target_name}_UNIQUE"
+    invalid_value = f"GH522_UNKNOWN_{target_name}_{uuid.uuid4().hex[:8]}"
     assert invalid_value not in allowed
+    cleanup_tracker.track_custom_field_value_name(invalid_value)
 
     with pytest.raises(AllureValidationError) as exc:
         await service.create_test_case(name="GH522 E2E unknown refused", custom_fields={target_name: invalid_value})
